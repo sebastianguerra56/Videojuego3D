@@ -1,0 +1,60 @@
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.SceneManagement;
+using UnityEngine.UI;
+
+[RequireComponent(typeof(Canvas))]
+public sealed class PantallaVictoria : MonoBehaviour
+{
+    [SerializeField] private JefeRedBoar jefe;
+    [SerializeField] private Jugador jugador;
+    [SerializeField] private GameObject pantalla;
+    [SerializeField] private Button botonReiniciar;
+
+    private bool victoriaMostrada;
+    private float escalaTiempoAnterior;
+
+    private void Awake()
+    {
+        pantalla.SetActive(false);
+        botonReiniciar.onClick.AddListener(Reiniciar);
+    }
+
+    private void OnEnable()
+    {
+        if (jefe != null) jefe.AlTerminarAnimacionMuerte += Mostrar;
+    }
+
+    private void OnDisable()
+    {
+        if (jefe != null) jefe.AlTerminarAnimacionMuerte -= Mostrar;
+    }
+
+    private void OnDestroy()
+    {
+        if (victoriaMostrada)
+            Time.timeScale = escalaTiempoAnterior;
+    }
+
+    private void Mostrar()
+    {
+        if (victoriaMostrada) return;
+
+        victoriaMostrada = true;
+        escalaTiempoAnterior = Time.timeScale;
+        Time.timeScale = 0f;
+        jugador.enabled = false;
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
+
+        pantalla.SetActive(true);
+        if (EventSystem.current != null)
+            EventSystem.current.SetSelectedGameObject(botonReiniciar.gameObject);
+    }
+
+    private void Reiniciar()
+    {
+        botonReiniciar.interactable = false;
+        SceneManager.LoadScene(gameObject.scene.buildIndex);
+    }
+}
