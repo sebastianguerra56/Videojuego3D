@@ -38,7 +38,7 @@ public sealed class PantallaVictoria : MonoBehaviour
 
     private void Mostrar()
     {
-        if (victoriaMostrada) return;
+        if (victoriaMostrada || (jugador.TryGetComponent(out VidaJugador vida) && vida.EstaMuerto)) return;
 
         victoriaMostrada = true;
         escalaTiempoAnterior = Time.timeScale;

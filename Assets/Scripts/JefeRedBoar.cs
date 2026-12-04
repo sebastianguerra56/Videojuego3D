@@ -14,6 +14,7 @@ public class JefeRedBoar : MonoBehaviour
     [SerializeField] private Transform puntoDisparo;
     [SerializeField] private GameObject prefabProyectil;
     [SerializeField] private EsqueletoEnemigo prefabEsqueleto;
+    [SerializeField] private EsqueletoEnemigo prefabMago;
     [SerializeField] private Transform[] puntosSpawn;
     [SerializeField] private bool activarAlIniciar = false;
 
@@ -36,6 +37,18 @@ public class JefeRedBoar : MonoBehaviour
     [SerializeField] private float radioAtaqueCercano = 2.2f;
     [SerializeField] private float demoraImpactoCercano = 0.65f;
     [SerializeField] private float recargaAtaqueCercano = 2.2f;
+
+    [Header("Embestida")]
+    [SerializeField, Min(0f)] private float distanciaMinimaEmbestida = 5f;
+    [SerializeField, Min(0f)] private float alcanceEmbestida = 13f;
+    [SerializeField, Min(0.1f)] private float velocidadEmbestida = 13f;
+    [SerializeField, Min(0.1f)] private float avisoEmbestida = 0.85f;
+    [SerializeField, Min(0.1f)] private float recargaEmbestida = 7f;
+    [SerializeField, Min(0.1f)] private float duracionAturdimiento = 2f;
+    [SerializeField, Min(0f)] private float danioEmbestida = 30f;
+
+    [SerializeField] private Material materialAvisoEmbestida;
+    [SerializeField, Min(0.05f)] private float anchoAvisoEmbestida = 0.36f;
 
     [Header("Ataque a distancia - fase 2")]
     [SerializeField] private float danioProyectil = 15f;
@@ -61,8 +74,9 @@ public class JefeRedBoar : MonoBehaviour
     [SerializeField, Min(0f)] private float separacionSpawnEsqueletos = 2f;
     [SerializeField, Min(0.1f)] private float intervaloInvocacionEsqueletos = 8f;
 
+    private EfectoImpactoEnemigo efectoImpacto;
     private Rigidbody cuerpo;
-    private Collider colisionadorJefe;
+    private CapsuleCollider colisionadorJefe;
     private Collider colisionadorJugador;
     private float vidaActual;
     private bool faseDos;
@@ -71,6 +85,14 @@ public class JefeRedBoar : MonoBehaviour
     private bool atacando;
     private float proximoAtaque;
     private float proximaInvocacion;
+    private float proximaEmbestida;
+    private bool embistiendo;
+    private Coroutine embestidaActual;
+    private LineRenderer lineaEmbestida;
+    private readonly RaycastHit[] suelosAviso = new RaycastHit[12];
+    private EsqueletoEnemigo magoInvocado;
+    private bool oleadaConMago = true;
+    private readonly RaycastHit[] impactosEmbestida = new RaycastHit[16];
 
     public event System.Action AlMorir;
     public event System.Action AlTerminarAnimacionMuerte;
@@ -117,9 +139,12 @@ public class JefeRedBoar : MonoBehaviour
 
     private void Awake()
     {
+        if (!TryGetComponent(out efectoImpacto))
+            efectoImpacto = gameObject.AddComponent<EfectoImpactoEnemigo>();
+
         vidaActual = vidaMaxima;
         cuerpo = GetComponent<Rigidbody>();
-        colisionadorJefe = GetComponent<Collider>();
+        colisionadorJefe = GetComponent<CapsuleCollider>();
         cuerpo.isKinematic = true;
         cuerpo.useGravity = false;
         cuerpo.interpolation = RigidbodyInterpolation.Interpolate;
@@ -143,7 +168,13 @@ public class JefeRedBoar : MonoBehaviour
 
     private void Update()
     {
-        if (!activado || muerto) return;
+        if (!activado || muerto || embistiendo) return;
+
+        if (DebeIniciarFaseDos())
+        {
+            IniciarFaseDos();
+            return;
+        }
 
         if (faseDos && prefabEsqueleto != null && Time.time >= proximaInvocacion)
             InvocarOleada();
@@ -156,18 +187,17 @@ public class JefeRedBoar : MonoBehaviour
 
         if (!atacando && haciaJugador.sqrMagnitude > 0.001f)
         {
-            Transform referenciaFrontal = puntoDisparo != null ? puntoDisparo : puntoAtaque;
-            Vector3 frenteModelo = referenciaFrontal != null
-                ? referenciaFrontal.position - transform.position
-                : transform.forward;
-            frenteModelo = Vector3.ProjectOnPlane(frenteModelo, Vector3.up);
-            if (frenteModelo.sqrMagnitude < 0.001f) frenteModelo = transform.forward;
-            Quaternion ajuste = Quaternion.FromToRotation(frenteModelo, haciaJugador);
-            Quaternion giro = ajuste * transform.rotation;
-            transform.rotation = Quaternion.Slerp(transform.rotation, giro, velocidadGiro * Time.deltaTime);
+            OrientarJefe(haciaJugador, velocidadGiro * Time.deltaTime);
         }
 
         if (atacando) return;
+
+        if (Time.time >= proximoAtaque && Time.time >= proximaEmbestida &&
+            distancia >= distanciaMinimaEmbestida && distancia <= alcanceEmbestida)
+        {
+            embestidaActual = StartCoroutine(Embestir(haciaJugador.normalized));
+            return;
+        }
 
         if (!faseDos)
         {
@@ -195,6 +225,217 @@ public class JefeRedBoar : MonoBehaviour
                     IntentarAtaqueDistancia();
             }
         }
+    }
+
+    private IEnumerator Embestir(Vector3 direccion)
+    {
+        embistiendo = true;
+        atacando = true;
+        OrientarJefe(direccion, 1f);
+        ReproducirAnimacion("Scream");
+        SonidoCombate.Reproducir(sonidoRugido, transform.position, 0.65f);
+        proximoRugido = Time.time + intervaloRugidos;
+        MostrarAvisoEmbestida(direccion);
+        yield return new WaitForSeconds(avisoEmbestida);
+        OcultarAvisoEmbestida();
+
+        OrientarJefe(direccion, 1f);
+        ReproducirAnimacion("Run");
+        float pendiente = alcanceEmbestida;
+        bool chocoConPared = false;
+        bool golpeoJugador = false;
+        while (pendiente > 0f)
+        {
+            yield return new WaitForFixedUpdate();
+            float paso = Mathf.Min(pendiente, velocidadEmbestida * Time.fixedDeltaTime);
+            RaycastHit[] impactos = ConsultarEmbestida(direccion, paso, out int cantidad);
+
+            float distanciaPared = float.PositiveInfinity;
+            float distanciaJugador = float.PositiveInfinity;
+            VidaJugador victima = null;
+            for (int i = 0; i < cantidad; i++)
+            {
+                RaycastHit impacto = impactos[i];
+                if (EsColisionadorPropio(impacto))
+                    continue;
+
+                VidaJugador vida = impacto.collider.GetComponentInParent<VidaJugador>();
+                if (vida != null)
+                {
+                    if (!golpeoJugador && !vida.EstaMuerto && impacto.distance < distanciaJugador)
+                    {
+                        distanciaJugador = impacto.distance;
+                        victima = vida;
+                    }
+                }
+                else if (EsParedEmbestida(impacto))
+                {
+                    distanciaPared = Mathf.Min(distanciaPared, impacto.distance);
+                }
+            }
+
+            if (victima != null && distanciaJugador <= distanciaPared)
+            {
+                victima.RecibirDanio(danioEmbestida);
+                golpeoJugador = true;
+            }
+
+            chocoConPared = distanciaPared <= paso;
+            float avance = chocoConPared ? Mathf.Max(0f, distanciaPared - 0.05f) : paso;
+            cuerpo.MovePosition(cuerpo.position + direccion * avance);
+            pendiente -= avance;
+            if (chocoConPared) break;
+        }
+
+        if (chocoConPared)
+        {
+            ReproducirAnimacion("Get Hit");
+            SonidoCombate.Reproducir(sonidoHerida, transform.position, 0.6f);
+            yield return new WaitForSeconds(duracionAturdimiento);
+        }
+
+        proximaEmbestida = Time.time + recargaEmbestida;
+        proximoAtaque = Mathf.Max(proximoAtaque, Time.time + 0.5f);
+        ReproducirAnimacion("Idle");
+        embistiendo = false;
+        atacando = false;
+        embestidaActual = null;
+    }
+
+    private RaycastHit[] ConsultarEmbestida(Vector3 direccion, float distancia, out int cantidad)
+    {
+        ObtenerCapsulaEmbestida(out Vector3 inicio, out Vector3 fin, out float radio);
+        cantidad = Physics.CapsuleCastNonAlloc(inicio, fin, radio, direccion, impactosEmbestida,
+            distancia, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        if (cantidad < impactosEmbestida.Length) return impactosEmbestida;
+
+        RaycastHit[] impactos = Physics.CapsuleCastAll(inicio, fin, radio, direccion, distancia,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        cantidad = impactos.Length;
+        return impactos;
+    }
+
+    private bool EsColisionadorPropio(RaycastHit impacto) =>
+        impacto.collider.attachedRigidbody == cuerpo || impacto.transform.IsChildOf(transform);
+
+    private static bool EsParedEmbestida(RaycastHit impacto) =>
+        Mathf.Abs(impacto.normal.y) < 0.65f && impacto.collider.GetComponentInParent<EsqueletoEnemigo>() == null;
+
+    private void MostrarAvisoEmbestida(Vector3 direccion)
+    {
+        if (materialAvisoEmbestida == null) return;
+
+        float longitud = alcanceEmbestida;
+        RaycastHit[] impactos = ConsultarEmbestida(direccion, longitud, out int cantidad);
+        for (int i = 0; i < cantidad; i++)
+        {
+            RaycastHit impacto = impactos[i];
+            if (!EsColisionadorPropio(impacto) && EsParedEmbestida(impacto) &&
+                impacto.collider.GetComponentInParent<VidaJugador>() == null)
+                longitud = Mathf.Min(longitud, Mathf.Max(0f, impacto.distance - 0.05f));
+        }
+
+        int segmentos = Mathf.Max(1, Mathf.CeilToInt(longitud / 0.35f));
+        var puntos = new List<Vector3>(segmentos + 1);
+        for (int i = 0; i <= segmentos; i++)
+        {
+            Vector3 punto = cuerpo.position + direccion * (longitud * i / segmentos);
+            if (ProyectarAvisoEnSuelo(punto, out Vector3 suelo))
+                puntos.Add(suelo);
+            else if (puntos.Count > 0)
+                break;
+        }
+
+        if (puntos.Count < 2 || longitud <= 0.01f) return;
+
+        if (lineaEmbestida == null)
+        {
+            var objeto = new GameObject("Aviso de embestida");
+            objeto.transform.SetParent(transform, false);
+            objeto.transform.localRotation = Quaternion.Euler(-90f, 0f, 0f);
+            lineaEmbestida = objeto.AddComponent<LineRenderer>();
+            lineaEmbestida.useWorldSpace = true;
+            lineaEmbestida.alignment = LineAlignment.TransformZ;
+            lineaEmbestida.sharedMaterial = materialAvisoEmbestida;
+            lineaEmbestida.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            lineaEmbestida.receiveShadows = false;
+        }
+
+        lineaEmbestida.widthMultiplier = anchoAvisoEmbestida;
+        lineaEmbestida.positionCount = puntos.Count;
+        lineaEmbestida.SetPositions(puntos.ToArray());
+        lineaEmbestida.enabled = true;
+    }
+
+    private bool ProyectarAvisoEnSuelo(Vector3 punto, out Vector3 posicion)
+    {
+        int capas = Physics.DefaultRaycastLayers & ~LayerMask.GetMask("Jugador", "Enemy");
+        int cantidad = Physics.RaycastNonAlloc(punto + Vector3.up * 1.5f, Vector3.down, suelosAviso,
+            4f, capas, QueryTriggerInteraction.Ignore);
+        float distancia = float.PositiveInfinity;
+        posicion = default;
+
+        for (int i = 0; i < cantidad; i++)
+        {
+            RaycastHit impacto = suelosAviso[i];
+            if (EsColisionadorPropio(impacto) || impacto.normal.y < 0.65f || impacto.distance >= distancia)
+                continue;
+
+            distancia = impacto.distance;
+            posicion = impacto.point + Vector3.up * 0.045f;
+        }
+
+        return !float.IsPositiveInfinity(distancia);
+    }
+
+    private void OcultarAvisoEmbestida()
+    {
+        if (lineaEmbestida != null) lineaEmbestida.enabled = false;
+    }
+
+    private void OnDisable()
+    {
+        OcultarAvisoEmbestida();
+        if (embestidaActual == null) return;
+
+        StopCoroutine(embestidaActual);
+        embestidaActual = null;
+        embistiendo = false;
+        atacando = false;
+    }
+
+    private void ObtenerCapsulaEmbestida(out Vector3 inicio, out Vector3 fin, out float radio)
+    {
+        Transform origen = colisionadorJefe.transform;
+        Vector3 escala = origen.lossyScale;
+        escala = new Vector3(Mathf.Abs(escala.x), Mathf.Abs(escala.y), Mathf.Abs(escala.z));
+        int eje = colisionadorJefe.direction;
+        Vector3 direccionLocal = Vector3.zero;
+        direccionLocal[eje] = 1f;
+        float escalaRadio = Mathf.Max(escala[(eje + 1) % 3], escala[(eje + 2) % 3]);
+        float radioCollider = colisionadorJefe.radius * escalaRadio;
+        float semieje = Mathf.Max(0f, colisionadorJefe.height * escala[eje] * 0.5f - radioCollider);
+        Vector3 centro = origen.TransformPoint(colisionadorJefe.center);
+        Vector3 extremo = origen.TransformDirection(direccionLocal) * semieje;
+        inicio = centro - extremo;
+        fin = centro + extremo;
+        radio = Mathf.Max(0.01f, radioCollider - 0.04f);
+    }
+
+    private void OrientarJefe(Vector3 direccion, float factor)
+    {
+        direccion.y = 0f;
+        if (direccion.sqrMagnitude < 0.001f) return;
+
+        Quaternion giro = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(direccion), factor);
+        cuerpo.rotation = giro;
+        transform.rotation = giro;
+    }
+
+    private void MirarAlJugador()
+    {
+        if (jugador != null)
+            OrientarJefe(jugador.position - cuerpo.position, 1f);
     }
 
     private void BuscarColliderJugador()
@@ -269,6 +510,7 @@ public class JefeRedBoar : MonoBehaviour
     private IEnumerator AtaqueCercano()
     {
         atacando = true;
+        MirarAlJugador();
         ReproducirAnimacion("Basic Attack");
         SonidoCombate.Reproducir(sonidoAtaqueCercano, transform.position, 0.62f);
         yield return new WaitForSeconds(demoraImpactoCercano);
@@ -295,11 +537,13 @@ public class JefeRedBoar : MonoBehaviour
     private IEnumerator AtaqueDistancia()
     {
         atacando = true;
+        MirarAlJugador();
         ReproducirAnimacion("Basic Attack");
         yield return new WaitForSeconds(demoraDisparo);
 
         if (jugador != null && prefabProyectil != null)
         {
+            MirarAlJugador();
             Vector3 origen = puntoDisparo != null ? puntoDisparo.position : transform.position + Vector3.up;
             Vector3 direccion = jugador.position + Vector3.up - origen;
             direccion.y = 0f;
@@ -323,6 +567,7 @@ public class JefeRedBoar : MonoBehaviour
     {
         if (!activado || muerto || cantidad <= 0f) return;
         vidaActual = Mathf.Max(0f, vidaActual - cantidad);
+        efectoImpacto.MostrarFlash();
         proximoRugido = Mathf.Max(proximoRugido, Time.time + 2f);
 
         if (vidaActual <= 0f)
@@ -337,9 +582,11 @@ public class JefeRedBoar : MonoBehaviour
             proximoSonidoHerida = Time.time + Mathf.Max(0.85f, sonidoHerida.length);
         }
 
-        if (!faseDos && vidaActual <= vidaMaxima * umbralFaseDos)
+        if (!embistiendo && DebeIniciarFaseDos())
             IniciarFaseDos();
     }
+
+    private bool DebeIniciarFaseDos() => !faseDos && vidaActual <= vidaMaxima * umbralFaseDos;
 
     private void IniciarFaseDos()
     {
@@ -372,6 +619,10 @@ public class JefeRedBoar : MonoBehaviour
             return;
         }
 
+        bool invocarMago = oleadaConMago && prefabMago != null &&
+            (magoInvocado == null || magoInvocado.EstaMuerto);
+        if (cantidadEsqueletos > 0) oleadaConMago = !oleadaConMago;
+
         List<Vector3> posicionesUsadas = new List<Vector3>();
         int puntosDisponibles = puntosSpawn != null ? puntosSpawn.Length : 0;
 
@@ -383,6 +634,18 @@ public class JefeRedBoar : MonoBehaviour
                 : transform.position + Quaternion.Euler(0f, i * (360f / Mathf.Max(1, cantidadEsqueletos)), 0f) * Vector3.forward * 4f;
 
             Vector3 posicion = origen;
+            bool esMago = invocarMago && i == cantidadEsqueletos - 1;
+            if (esMago && jugador != null && puntosSpawn != null)
+            {
+                foreach (Transform puntoMago in puntosSpawn)
+                {
+                    if (puntoMago != null && (puntoMago.position - jugador.position).sqrMagnitude >
+                        (origen - jugador.position).sqrMagnitude)
+                        origen = puntoMago.position;
+                }
+                posicion = origen;
+            }
+
             bool necesitaSeparacion = false;
             foreach (Vector3 usada in posicionesUsadas)
             {
@@ -416,6 +679,14 @@ public class JefeRedBoar : MonoBehaviour
                     }
                 }
             }
+            if (esMago)
+            {
+                if (BuscarPosicionMago(origen, posicionesUsadas, out Vector3 posicionSegura))
+                    posicion = posicionSegura;
+                else
+                    esMago = false;
+            }
+
             posicionesUsadas.Add(posicion);
 
             Vector3 direccion = jugador != null
@@ -425,14 +696,59 @@ public class JefeRedBoar : MonoBehaviour
                 ? Quaternion.LookRotation(direccion)
                 : transform.rotation;
 
-            EsqueletoEnemigo enemigo = Instantiate(prefabEsqueleto, posicion, rotacion);
+            EsqueletoEnemigo enemigo = Instantiate(esMago ? prefabMago : prefabEsqueleto, posicion, rotacion);
+            if (esMago) magoInvocado = enemigo;
             if (jugador != null) enemigo.ConfigurarObjetivo(jugador);
         }
+    }
+
+    private bool BuscarPosicionMago(Vector3 origen, List<Vector3> posicionesUsadas, out Vector3 posicion)
+    {
+        const float radio = 0.4f;
+        const float altura = 1.45f;
+        int mascaraSuelo = BolaFuego.MascaraObstaculos;
+
+        for (int intento = 0; intento <= 16; intento++)
+        {
+            int anillo = intento <= 8 ? 1 : 2;
+            Vector3 desplazamiento = intento == 0 ? Vector3.zero :
+                Quaternion.Euler(0f, (intento - 1) * 45f, 0f) * Vector3.forward * (anillo * 1.25f);
+            Vector3 candidato = origen + desplazamiento;
+
+            if (!Physics.Raycast(candidato + Vector3.up, Vector3.down, out RaycastHit suelo,
+                    2.5f, mascaraSuelo, QueryTriggerInteraction.Ignore) || suelo.normal.y < 0.65f)
+                continue;
+
+            candidato.y = suelo.point.y + 0.08f;
+            bool libre = true;
+            foreach (Vector3 usada in posicionesUsadas)
+            {
+                if ((usada - candidato).sqrMagnitude >= separacionSpawnEsqueletos * separacionSpawnEsqueletos)
+                    continue;
+                libre = false;
+                break;
+            }
+
+            if (!libre || (jugador != null && (jugador.position - candidato).sqrMagnitude < 6.25f) ||
+                Physics.CheckCapsule(candidato + Vector3.up * radio, candidato + Vector3.up * (altura - radio),
+                    radio, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) ||
+                Physics.Linecast(origen + Vector3.up * 0.5f, candidato + Vector3.up * 0.5f,
+                    mascaraSuelo, QueryTriggerInteraction.Ignore))
+                continue;
+
+            posicion = candidato;
+            return true;
+        }
+
+        posicion = origen;
+        return false;
     }
 
     private void Morir()
     {
         muerto = true;
+        OcultarAvisoEmbestida();
+        embestidaActual = null;
         AlMorir?.Invoke();
         StopAllCoroutines();
         DetenerEnemigosRestantes();

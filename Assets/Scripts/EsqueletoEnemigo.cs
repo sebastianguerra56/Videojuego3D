@@ -28,6 +28,11 @@ public class EsqueletoEnemigo : MonoBehaviour
     [Header("Objeto al morir")][SerializeField] private GameObject objetoAlMorir;
     [SerializeField] private Transform puntoSoltar;
 
+    [Header("Botín aleatorio")]
+    [SerializeField] private GameObject prefabBotin;
+    [SerializeField, Range(0, 100)] private int probabilidadBotin;
+
+    private AtaqueMago ataqueMago;
     private Rigidbody cuerpo;
     private float vidaActual;
     private float proximoAtaque;
@@ -50,8 +55,10 @@ public class EsqueletoEnemigo : MonoBehaviour
 
     private void Awake()
     {
-        efectoImpacto = GetComponent<EfectoImpactoEnemigo>();
+        if (!TryGetComponent(out efectoImpacto))
+            efectoImpacto = gameObject.AddComponent<EfectoImpactoEnemigo>();
         cuerpo = GetComponent<Rigidbody>();
+        ataqueMago = GetComponent<AtaqueMago>();
 
         if (animator == null)
             animator = GetComponentInChildren<Animator>();
@@ -66,6 +73,9 @@ public class EsqueletoEnemigo : MonoBehaviour
 
         cuerpo.constraints |= RigidbodyConstraints.FreezeRotationX
                             | RigidbodyConstraints.FreezeRotationZ;
+
+        if (ataqueMago != null)
+            cuerpo.constraints |= RigidbodyConstraints.FreezeRotationY;
 
         vidaActual = vidaMaxima;
     }
@@ -91,21 +101,31 @@ public class EsqueletoEnemigo : MonoBehaviour
 
         float distancia = haciaObjetivo.magnitude;
 
+        if (ataqueMago != null && ataqueMago.Preparando)
+        {
+            DetenerMovimiento();
+            return;
+        }
+
         if (distancia > distanciaDeteccion)
         {
             DetenerMovimiento();
             return;
         }
 
-        if (haciaObjetivo.sqrMagnitude > 0.001f)
+        float distanciaMinimaGiro = ataqueMago != null ? 0.6f : 0.032f;
+        if (distancia > distanciaMinimaGiro)
         {
-            Quaternion giroObjetivo = Quaternion.LookRotation(haciaObjetivo);
-
-            cuerpo.MoveRotation(Quaternion.Slerp(
+            Quaternion giro = Quaternion.Slerp(
                 cuerpo.rotation,
-                giroObjetivo,
+                Quaternion.LookRotation(haciaObjetivo),
                 velocidadGiro * Time.fixedDeltaTime
-            ));
+            );
+
+            if (ataqueMago != null)
+                cuerpo.rotation = giro;
+            else
+                cuerpo.MoveRotation(giro);
         }
         if (tiempoEmpujado > 0f)
         {
@@ -117,10 +137,9 @@ public class EsqueletoEnemigo : MonoBehaviour
             return;
         }
 
-        if (distancia <= distanciaAtaque)
+        if (distancia <= distanciaAtaque && IntentarAtacar(haciaObjetivo))
         {
             DetenerMovimiento();
-            IntentarAtacar();
         }
         else
         {
@@ -141,7 +160,7 @@ public class EsqueletoEnemigo : MonoBehaviour
 
         if (sonidoPaso != null && velocidad > 0f && Time.time >= proximoPaso)
         {
-            SonidoCombate.Reproducir(sonidoPaso, cuerpo.position, volumenPasos);
+            SonidoCombate.ReproducirPasoEsqueleto(sonidoPaso, cuerpo.position, volumenPasos);
             proximoPaso = Time.time + Mathf.Max(intervaloPasos, sonidoPaso.length);
         }
     }
@@ -158,15 +177,24 @@ public class EsqueletoEnemigo : MonoBehaviour
             animator.SetFloat(VelocidadID, 0f);
     }
 
-    private void IntentarAtacar()
+    private bool IntentarAtacar(Vector3 haciaObjetivo)
     {
         if (Time.time < proximoAtaque)
-            return;
+            return true;
+
+        if (ataqueMago != null)
+        {
+            if (haciaObjetivo.sqrMagnitude > 0.36f && Vector3.Angle(cuerpo.rotation * Vector3.forward, haciaObjetivo) > 15f)
+                return true;
+            if (!ataqueMago.IntentarLanzar(objetivo))
+                return false;
+        }
 
         proximoAtaque = Time.time + tiempoEntreAtaques;
 
         if (animator != null)
             animator.SetTrigger(AtacarID);
+        return true;
     }
 
     public void RecibirDanio(float cantidad)
@@ -175,6 +203,11 @@ public class EsqueletoEnemigo : MonoBehaviour
             return;
 
         vidaActual -= cantidad;
+        if (cantidad > 0f)
+        {
+            efectoImpacto.MostrarFlash();
+            if (ataqueMago != null) ataqueMago.ReproducirDanio();
+        }
 
         if (vidaActual <= 0f)
             Morir();
@@ -194,6 +227,7 @@ public class EsqueletoEnemigo : MonoBehaviour
     {
         if (muerto) return;
         muerto = true;
+        if (ataqueMago != null) ataqueMago.Cancelar();
         if (notificarMuerte) AlMorir?.Invoke(this);
         if (soltarObjeto && objetoAlMorir != null)
         {
@@ -202,6 +236,9 @@ public class EsqueletoEnemigo : MonoBehaviour
             if (objeto.TryGetComponent(out LlaveRecogible llave))
                 llave.ReproducirAparicion();
         }
+        if (soltarObjeto)
+            SoltarBotin();
+
         cuerpo.linearVelocity = Vector3.zero;
         cuerpo.isKinematic = true;
 
@@ -214,6 +251,20 @@ public class EsqueletoEnemigo : MonoBehaviour
 
         if (destruirTrasMorir > 0f)
             Destroy(gameObject, destruirTrasMorir);
+    }
+
+    private void SoltarBotin()
+    {
+        if (prefabBotin == null || UnityEngine.Random.Range(0, 100) >= probabilidadBotin)
+            return;
+
+        Vector3 posicion = transform.position + Vector3.up * 0.2f;
+        int capasSuelo = Physics.DefaultRaycastLayers & ~LayerMask.GetMask("Enemy", "Jugador");
+        if (Physics.Raycast(posicion + Vector3.up, Vector3.down, out RaycastHit suelo, 3f,
+                capasSuelo, QueryTriggerInteraction.Ignore))
+            posicion = suelo.point + Vector3.up * 0.08f;
+
+        Instantiate(prefabBotin, posicion, Quaternion.identity);
     }
 
     public void RecibirPoder(
@@ -234,6 +285,8 @@ public class EsqueletoEnemigo : MonoBehaviour
         if (animator != null)
             animator.SetTrigger(ImpactoID);
 
+        if (ataqueMago != null) ataqueMago.Cancelar();
+
         Vector3 direccion = transform.position - centroExplosion;
         direccion.y = 0f;
 
@@ -246,9 +299,6 @@ public class EsqueletoEnemigo : MonoBehaviour
         );
 
         tiempoEmpujado = Mathf.Max(tiempoEmpujado, duracionEmpuje);
-
-        if (efectoImpacto != null)
-            efectoImpacto.MostrarFlash();
     }
 }
 

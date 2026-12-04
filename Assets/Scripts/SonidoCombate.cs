@@ -6,6 +6,7 @@ internal static class SonidoCombate
     private const float NivelObjetivo = 0.17f;
     private const float PicoMaximo = 0.8f;
     private static readonly Dictionary<AudioClip, float> ganancias = new();
+    private static AudioSource fuentePasosEsqueletos;
 
     public static void ReproducirEvento(string nombre, Vector3 posicion, float volumen)
     {
@@ -17,21 +18,42 @@ internal static class SonidoCombate
         if (clip == null)
             return;
 
-        var objeto = new GameObject(clip.name);
-        objeto.transform.position = posicion;
+        AudioSource fuente = CrearFuente(clip.name);
+        ReproducirEnFuente(fuente, clip, posicion, volumen);
+        Object.Destroy(fuente.gameObject, clip.length + 0.1f);
+    }
 
-        AudioSource fuente = objeto.AddComponent<AudioSource>();
+    public static void ReproducirPasoEsqueleto(AudioClip clip, Vector3 posicion, float volumen)
+    {
+        if (clip == null || volumen <= 0f)
+            return;
+
+        if (fuentePasosEsqueletos == null)
+            fuentePasosEsqueletos = CrearFuente("Pasos de esqueletos");
+        else if (fuentePasosEsqueletos.isPlaying)
+            return;
+
+        ReproducirEnFuente(fuentePasosEsqueletos, clip, posicion, volumen);
+    }
+
+    private static AudioSource CrearFuente(string nombre)
+    {
+        AudioSource fuente = new GameObject(nombre).AddComponent<AudioSource>();
         fuente.playOnAwake = false;
-        fuente.clip = clip;
-        fuente.volume = Mathf.Clamp01(volumen * ObtenerGanancia(clip));
         fuente.spatialBlend = 0.8f;
         fuente.minDistance = 8f;
         fuente.maxDistance = 40f;
         fuente.rolloffMode = AudioRolloffMode.Linear;
         fuente.dopplerLevel = 0f;
-        fuente.Play();
+        return fuente;
+    }
 
-        Object.Destroy(objeto, clip.length + 0.1f);
+    private static void ReproducirEnFuente(AudioSource fuente, AudioClip clip, Vector3 posicion, float volumen)
+    {
+        fuente.transform.position = posicion;
+        fuente.clip = clip;
+        fuente.volume = Mathf.Clamp01(volumen * ObtenerGanancia(clip));
+        fuente.Play();
     }
 
     private static float ObtenerGanancia(AudioClip clip)

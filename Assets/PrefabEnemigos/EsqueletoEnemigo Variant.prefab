@@ -531,6 +531,10 @@ MonoBehaviour:
   tiempoEntreAtaques: 1.5
   vidaMaxima: 50
   destruirTrasMorir: 5
+  objetoAlMorir: {fileID: 0}
+  puntoSoltar: {fileID: 0}
+  prefabBotin: {fileID: 5886522396629079360, guid: fcab4679b1ab4354cb39773e5b0d22ed, type: 3}
+  probabilidadBotin: 10
 --- !u!114 &8343655510194170574
 MonoBehaviour:
   m_ObjectHideFlags: 0

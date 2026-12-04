@@ -5,8 +5,19 @@ using UnityEngine;
 
 public class SpawnerEnemigo : MonoBehaviour
 {
-    [Header("Enemigo")]
-    [SerializeField] private EsqueletoEnemigo prefabEnemigo;
+    [Serializable]
+    private sealed class EnemigoPonderado
+    {
+        public EsqueletoEnemigo prefab;
+        [Min(0), Tooltip("Peso relativo a los demás enemigos. Un peso de 0 desactiva esta entrada.")]
+        public int peso = 1;
+    }
+
+    [Header("Enemigos")]
+    [SerializeField] private List<EnemigoPonderado> enemigos = new();
+    [SerializeField, HideInInspector] private List<EsqueletoEnemigo> prefabsEnemigos = new();
+    // Mantiene la referencia de escenas guardadas antes de incorporar la lista.
+    [SerializeField, HideInInspector] private EsqueletoEnemigo prefabEnemigo;
     [SerializeField] private Transform jugador;
 
     [Header("Generación")]
@@ -32,6 +43,32 @@ public class SpawnerEnemigo : MonoBehaviour
     public void ActivarSpawning(int limiteTotal = int.MaxValue)
     {
         if (activo || limiteTotal <= 0) return;
+        var candidatos = new List<EnemigoPonderado>();
+        double pesoTotal = 0;
+        foreach (EnemigoPonderado entrada in enemigos)
+        {
+            if (entrada == null || entrada.prefab == null || entrada.peso <= 0) continue;
+            candidatos.Add(entrada);
+            pesoTotal += entrada.peso;
+        }
+
+        if (enemigos.Count == 0)
+        {
+            foreach (EsqueletoEnemigo prefab in prefabsEnemigos)
+                if (prefab != null) candidatos.Add(new EnemigoPonderado { prefab = prefab });
+
+            if (candidatos.Count == 0 && prefabEnemigo != null)
+                candidatos.Add(new EnemigoPonderado { prefab = prefabEnemigo });
+
+            pesoTotal = candidatos.Count;
+        }
+
+        if (candidatos.Count == 0 || puntosSpawn == null || puntosSpawn.Length == 0)
+        {
+            Debug.LogWarning("Asigna al menos un prefab enemigo con peso positivo y un punto de spawn.", this);
+            return;
+        }
+
         activo = true;
 
         if (jugador == null)
@@ -40,7 +77,7 @@ public class SpawnerEnemigo : MonoBehaviour
             if (objetoJugador != null) jugador = objetoJugador.transform;
         }
 
-        rutinaSpawn = StartCoroutine(GenerarEnemigos(limiteTotal));
+        rutinaSpawn = StartCoroutine(GenerarEnemigos(limiteTotal, candidatos, pesoTotal));
     }
 
     public void DesactivarSpawning()
@@ -53,23 +90,18 @@ public class SpawnerEnemigo : MonoBehaviour
         }
     }
 
-    private IEnumerator GenerarEnemigos(int restantes)
+    private IEnumerator GenerarEnemigos(int restantes, List<EnemigoPonderado> candidatos, double pesoTotal)
     {
         while (activo && restantes > 0)
         {
-            if (prefabEnemigo == null || puntosSpawn == null || puntosSpawn.Length == 0)
-            {
-                Debug.LogWarning("Asigna el prefab enemigo y al menos un punto de spawn.", this);
-                break;
-            }
-
             int espaciosDisponibles = maxEnemigosVivos - ContarEnemigosVivos();
             int cantidadAparecer = Mathf.Min(enemigosPorIntervalo, espaciosDisponibles, restantes);
             HashSet<Transform> puntosUsados = new HashSet<Transform>();
 
             for (int i = 0; i < cantidadAparecer; i++)
             {
-                if (!CrearEnemigo(puntosUsados)) break;
+                EsqueletoEnemigo prefab = ElegirPrefab(candidatos, pesoTotal);
+                if (!CrearEnemigo(prefab, puntosUsados)) break;
                 restantes--;
             }
 
@@ -81,6 +113,20 @@ public class SpawnerEnemigo : MonoBehaviour
         rutinaSpawn = null;
     }
 
+    private static EsqueletoEnemigo ElegirPrefab(List<EnemigoPonderado> candidatos, double pesoTotal)
+    {
+        if (candidatos.Count == 1) return candidatos[0].prefab;
+
+        double sorteo = UnityEngine.Random.value * pesoTotal;
+        foreach (EnemigoPonderado candidato in candidatos)
+        {
+            sorteo -= candidato.peso;
+            if (sorteo < 0) return candidato.prefab;
+        }
+
+        return candidatos[candidatos.Count - 1].prefab;
+    }
+
     private int ContarEnemigosVivos()
     {
         int vivos = 0;
@@ -89,7 +135,7 @@ public class SpawnerEnemigo : MonoBehaviour
         return vivos;
     }
 
-    private bool CrearEnemigo(HashSet<Transform> puntosUsados)
+    private bool CrearEnemigo(EsqueletoEnemigo prefab, HashSet<Transform> puntosUsados)
     {
         List<Transform> puntosValidos = new List<Transform>();
         List<Transform> puntosLibres = new List<Transform>();
@@ -131,7 +177,7 @@ public class SpawnerEnemigo : MonoBehaviour
             if (direccion.sqrMagnitude > 0.001f) rotacion = Quaternion.LookRotation(direccion);
         }
 
-        EsqueletoEnemigo enemigo = Instantiate(prefabEnemigo, posicionSpawn, rotacion);
+        EsqueletoEnemigo enemigo = Instantiate(prefab, posicionSpawn, rotacion);
         enemigosGenerados.Add(enemigo);
         if (jugador != null) enemigo.ConfigurarObjetivo(jugador);
         EnemigoGenerado?.Invoke(enemigo);

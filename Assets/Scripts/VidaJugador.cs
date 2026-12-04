@@ -13,6 +13,8 @@ public class VidaJugador : MonoBehaviour
     [SerializeField] private string estadoMuerte = "Death_A";
     [SerializeField] private float esperaMuerteSinAnimacion = 2.5f;
 
+    [SerializeField] private PantallaMuerte pantallaMuerte;
+
     private float vidaActual;
     private bool muerteEnProceso;
 
@@ -27,6 +29,15 @@ public class VidaJugador : MonoBehaviour
             animator = GetComponentInChildren<Animator>(true);
     }
 
+    public bool RecuperarVida(float cantidad)
+    {
+        if (muerteEnProceso || cantidad <= 0f || vidaActual >= vidaMaxima)
+            return false;
+
+        vidaActual = Mathf.Min(vidaMaxima, vidaActual + cantidad);
+        return true;
+    }
+
     public void RecibirDanio(float cantidad)
     {
         if (muerteEnProceso || cantidad <= 0f) return;
@@ -35,10 +46,10 @@ public class VidaJugador : MonoBehaviour
         Debug.Log($"Vida del jugador: {vidaActual}/{vidaMaxima}");
 
         if (vidaActual <= 0f)
-            StartCoroutine(MorirYReiniciar());
+            StartCoroutine(Morir());
     }
 
-    private IEnumerator MorirYReiniciar()
+    private IEnumerator Morir()
     {
         muerteEnProceso = true;
 
@@ -59,7 +70,6 @@ public class VidaJugador : MonoBehaviour
             col.enabled = false;
 
         bool seReprodujoAnimacion = IntentarReproducirMuerte();
-        float duracion = esperaMuerteSinAnimacion;
 
         if (seReprodujoAnimacion && animator != null)
         {
@@ -74,8 +84,10 @@ public class VidaJugador : MonoBehaviour
                 if (estado.shortNameHash == hashEstado || estado.IsName(estadoMuerte))
                 {
                     entroEnEstadoMuerte = true;
-                    duracion = Mathf.Max(0.1f, estado.length / Mathf.Max(0.01f, animator.speed));
-                    while (estado.normalizedTime < 1f)
+                    float duracion = Mathf.Max(0.1f, estado.length / Mathf.Max(0.01f, animator.speed));
+                    float finAnimacion = Time.unscaledTime + duracion + 0.25f;
+                    while (animator.isActiveAndEnabled && estado.shortNameHash == hashEstado &&
+                           estado.normalizedTime < 1f && Time.unscaledTime < finAnimacion)
                     {
                         yield return null;
                         estado = animator.GetCurrentAnimatorStateInfo(0);
@@ -90,7 +102,13 @@ public class VidaJugador : MonoBehaviour
         }
         else
         {
-            yield return new WaitForSeconds(duracion);
+            yield return new WaitForSeconds(esperaMuerteSinAnimacion);
+        }
+
+        if (pantallaMuerte != null)
+        {
+            pantallaMuerte.Mostrar();
+            yield break;
         }
 
         Scene escenaActual = SceneManager.GetActiveScene();
@@ -101,10 +119,11 @@ public class VidaJugador : MonoBehaviour
     {
         if (animator == null)
         {
-            Debug.LogWarning("VidaJugador: no se encontró Animator; se reiniciará tras la espera configurada.", this);
+            Debug.LogWarning("VidaJugador: no se encontró Animator; se usará la espera configurada.", this);
             return false;
         }
 
+        animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
         bool tieneParametro = false;
         foreach (AnimatorControllerParameter parametro in animator.parameters)
         {

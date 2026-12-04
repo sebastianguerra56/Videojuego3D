@@ -28,7 +28,7 @@ public class ProyectilJefe : MonoBehaviour
         float distancia = tramo.magnitude;
         if (distancia <= 0f) return;
 
-        RaycastHit[] impactos = Physics.SphereCastAll(transform.position, radioColision, direccion, distancia, ~0, QueryTriggerInteraction.Collide);
+        RaycastHit[] impactos = Physics.SphereCastAll(transform.position, radioColision, direccion, distancia, ~0, QueryTriggerInteraction.Ignore);
         System.Array.Sort(impactos, (a, b) => a.distance.CompareTo(b.distance));
         foreach (RaycastHit impacto in impactos)
         {

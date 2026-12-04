@@ -252,13 +252,17 @@ public class Jugador : MonoBehaviour
 
         Ray rayoDisparo = new Ray(puntoDisparo.position, direccion);
         SonidoCombate.Reproducir(sonidoDisparo, rayoDisparo.origin, 0.4f);
-        Vector3 finalDisparo =
-            puntoDisparo.position + direccion * alcanceDisparo;
+        ResolverImpactoDisparo(rayoDisparo);
+    }
+
+    private void ResolverImpactoDisparo(Ray rayoDisparo)
+    {
+        Vector3 finalDisparo = rayoDisparo.GetPoint(alcanceDisparo);
 
         EsqueletoEnemigo enemigoImpactado = null;
         JefeRedBoar jefeImpactado = null;
 
-        if (Physics.Raycast(rayoDisparo, out RaycastHit impacto, alcanceDisparo, capasDisparo))
+        if (Physics.Raycast(rayoDisparo, out RaycastHit impacto, alcanceDisparo, capasDisparo, QueryTriggerInteraction.Ignore))
         {
             finalDisparo = impacto.point;
             enemigoImpactado = impacto.collider.GetComponentInParent<EsqueletoEnemigo>();
@@ -273,13 +277,14 @@ public class Jugador : MonoBehaviour
         else if (jefeImpactado != null)
             jefeImpactado.RecibirDanio(danioDisparo);
 
-        if (prefabBalaSangre != null)
-            StartCoroutine(MostrarBalaSangre(rayoDisparo.origin, finalDisparo, direccion, impactoEnemigo));
-        else if (impactoEnemigo)
+        if (impactoEnemigo)
             SonidoCombate.ReproducirEvento("ImpactoBala", finalDisparo, 0.55f);
+
+        if (prefabBalaSangre != null)
+            StartCoroutine(MostrarBalaSangre(rayoDisparo.origin, finalDisparo, rayoDisparo.direction));
     }
 
-    private IEnumerator MostrarBalaSangre(Vector3 inicio, Vector3 final, Vector3 direccion, bool impactoEnemigo)
+    private IEnumerator MostrarBalaSangre(Vector3 inicio, Vector3 final, Vector3 direccion)
     {
         Quaternion rotacion = ejeFrontalBala == EjeBala.Z
             ? Quaternion.LookRotation(direccion)
@@ -301,13 +306,8 @@ public class Jugador : MonoBehaviour
             }
         }
 
-        if (bala == null)
-            yield break;
-
-        if (impactoEnemigo)
-            SonidoCombate.ReproducirEvento("ImpactoBala", final, 0.55f);
-
-        Destroy(bala);
+        if (bala != null)
+            Destroy(bala);
     }
 
     private void UsarPoder()

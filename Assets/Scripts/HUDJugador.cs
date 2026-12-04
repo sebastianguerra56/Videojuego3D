@@ -23,12 +23,26 @@ public class HUDJugador : MonoBehaviour
     [SerializeField] private Slider barraVidaJefe;
     [SerializeField] private TMP_Text textoJefe;
 
+    private BarraVidaAnimada animacionVida;
+    private BarraVidaAnimada animacionVidaJefe;
+    private int ultimaVida = -1;
+    private int ultimoMaximo = -1;
+    private bool jefeMostrado;
+
     private void Awake()
     {
         // Los sliders del HUD son solo indicadores; no deben responder al mouse/teclado.
-        if (barraVida != null) barraVida.interactable = false;
+        if (barraVida != null)
+        {
+            barraVida.interactable = false;
+            animacionVida = new BarraVidaAnimada(barraVida);
+        }
         if (barraPoder != null) barraPoder.interactable = false;
-        if (barraVidaJefe != null) barraVidaJefe.interactable = false;
+        if (barraVidaJefe != null)
+        {
+            barraVidaJefe.interactable = false;
+            animacionVidaJefe = new BarraVidaAnimada(barraVidaJefe);
+        }
 
         BuscarReferenciasJuego();
         if (panelJefe != null)
@@ -44,6 +58,19 @@ public class HUDJugador : MonoBehaviour
         ActualizarPoder();
         ActualizarLlaves();
         ActualizarJefe();
+    }
+
+    private void LateUpdate()
+    {
+        animacionVida?.DibujarFranja();
+        animacionVidaJefe?.DibujarFranja();
+    }
+
+    private void OnDisable()
+    {
+        animacionVida?.Reiniciar();
+        animacionVidaJefe?.Reiniciar();
+        jefeMostrado = false;
     }
 
     private void BuscarReferenciasJuego()
@@ -69,9 +96,15 @@ public class HUDJugador : MonoBehaviour
 
         float maximo = Mathf.Max(1f, vidaJugador.VidaMaxima);
         float actual = Mathf.Clamp(vidaJugador.VidaActual, 0f, maximo);
-        if (barraVida != null) barraVida.value = actual / maximo;
-        if (textoVida != null)
-            textoVida.text = $"{Mathf.CeilToInt(actual)} / {Mathf.CeilToInt(maximo)}";
+        animacionVida?.Actualizar(actual / maximo);
+        int vidaTexto = Mathf.CeilToInt(actual);
+        int maximoTexto = Mathf.CeilToInt(maximo);
+        if (textoVida != null && (vidaTexto != ultimaVida || maximoTexto != ultimoMaximo))
+        {
+            ultimaVida = vidaTexto;
+            ultimoMaximo = maximoTexto;
+            textoVida.SetText("{0:0} / {1:0}", vidaTexto, maximoTexto);
+        }
     }
 
     private void ActualizarPoder()
@@ -98,14 +131,33 @@ public class HUDJugador : MonoBehaviour
 
     private void ActualizarJefe()
     {
-        bool mostrar = jefe != null && jefe.EstaActivado && !jefe.EstaMuerto;
-        if (panelJefe != null && panelJefe.activeSelf != mostrar)
-            panelJefe.SetActive(mostrar);
-        if (!mostrar) return;
+        bool enCombate = jefe != null && jefe.EstaActivado && !jefe.EstaMuerto;
+        if (enCombate)
+        {
+            jefeMostrado = true;
+            float maximo = Mathf.Max(1f, jefe.VidaMaxima);
+            float actual = Mathf.Clamp(jefe.VidaActual, 0f, maximo);
+            animacionVidaJefe?.Actualizar(actual / maximo);
+        }
+        else if (jefeMostrado && jefe != null && jefe.EstaMuerto)
+        {
+            animacionVidaJefe?.Actualizar(0f);
+            jefeMostrado = animacionVidaJefe != null && animacionVidaJefe.EnCurso;
+        }
+        else
+        {
+            jefeMostrado = false;
+        }
 
-        float maximo = Mathf.Max(1f, jefe.VidaMaxima);
-        float actual = Mathf.Clamp(jefe.VidaActual, 0f, maximo);
-        if (barraVidaJefe != null) barraVidaJefe.SetValueWithoutNotify(actual / maximo);
+        if (panelJefe != null && panelJefe.activeSelf != jefeMostrado)
+            panelJefe.SetActive(jefeMostrado);
+
+        if (!jefeMostrado)
+        {
+            animacionVidaJefe?.Reiniciar();
+            return;
+        }
+
         if (textoJefe != null)
             textoJefe.text = jefe.FaseDos ? "RED DRAGON  |  FASE 2" : "RED DRAGON";
     }

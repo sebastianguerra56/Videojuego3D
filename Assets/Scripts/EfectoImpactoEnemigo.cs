@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 
 public class EfectoImpactoEnemigo : MonoBehaviour
@@ -6,86 +7,99 @@ public class EfectoImpactoEnemigo : MonoBehaviour
     [SerializeField] private Color colorDestello = Color.red;
     [SerializeField] private float duracionDestello = 0.15f;
 
-    private Renderer[] renderers;
-    private Material[][] materiales;
-    private Color[][] coloresOriginales;
-    private int[][] propiedadesColor;
-    private Coroutine rutinaDestello;
+    private static readonly int ColorBase = Shader.PropertyToID("_BaseColor");
+    private static readonly int ColorAlternativo = Shader.PropertyToID("_Color");
 
-    private void Awake()
+    private sealed class Superficie
     {
-        renderers = GetComponentsInChildren<Renderer>(true);
-
-        materiales = new Material[renderers.Length][];
-        coloresOriginales = new Color[renderers.Length][];
-        propiedadesColor = new int[renderers.Length][];
-
-        for (int i = 0; i < renderers.Length; i++)
-        {
-            materiales[i] = renderers[i].materials;
-            coloresOriginales[i] = new Color[materiales[i].Length];
-            propiedadesColor[i] = new int[materiales[i].Length];
-
-            for (int j = 0; j < materiales[i].Length; j++)
-            {
-                Material material = materiales[i][j];
-                int propiedad = -1;
-
-                if (material.HasProperty("_BaseColor"))
-                    propiedad = Shader.PropertyToID("_BaseColor");
-                else if (material.HasProperty("_Color"))
-                    propiedad = Shader.PropertyToID("_Color");
-
-                propiedadesColor[i][j] = propiedad;
-
-                if (propiedad != -1)
-                    coloresOriginales[i][j] = material.GetColor(propiedad);
-            }
-        }
+        public Renderer renderer;
+        public int indice;
+        public int propiedad;
+        public readonly MaterialPropertyBlock original = new();
     }
+
+    private List<Superficie> superficies;
+    private MaterialPropertyBlock bloqueDestello;
+    private Coroutine rutinaDestello;
 
     public void MostrarFlash()
     {
+        if (!isActiveAndEnabled) return;
+
+        if (superficies == null) PrepararSuperficies();
+        if (superficies.Count == 0) return;
+
         if (rutinaDestello != null)
             StopCoroutine(rutinaDestello);
+        else
+            AplicarDestello();
 
         rutinaDestello = StartCoroutine(Flash());
     }
 
-    private IEnumerator Flash()
+    private void PrepararSuperficies()
     {
-        CambiarColor(colorDestello);
-        yield return new WaitForSeconds(duracionDestello);
-        RestaurarColor();
+        superficies = new List<Superficie>();
+        bloqueDestello = new MaterialPropertyBlock();
 
-        rutinaDestello = null;
-    }
-
-    private void CambiarColor(Color color)
-    {
-        for (int i = 0; i < materiales.Length; i++)
+        foreach (Renderer renderer in GetComponentsInChildren<Renderer>(true))
         {
-            for (int j = 0; j < materiales[i].Length; j++)
-            {
-                int propiedad = propiedadesColor[i][j];
+            if (renderer is not MeshRenderer && renderer is not SkinnedMeshRenderer) continue;
 
-                if (propiedad != -1)
-                    materiales[i][j].SetColor(propiedad, color);
+            Material[] materiales = renderer.sharedMaterials;
+            for (int i = 0; i < materiales.Length; i++)
+            {
+                Material material = materiales[i];
+                if (material == null) continue;
+
+                int propiedad = material.HasProperty(ColorBase) ? ColorBase : ColorAlternativo;
+                if (!material.HasProperty(propiedad)) continue;
+
+                superficies.Add(new Superficie { renderer = renderer, indice = i, propiedad = propiedad });
             }
         }
+    }
+
+    private void AplicarDestello()
+    {
+        foreach (Superficie superficie in superficies)
+        {
+            if (superficie.renderer == null) continue;
+
+            superficie.renderer.GetPropertyBlock(superficie.original, superficie.indice);
+            if (superficie.original.isEmpty)
+                superficie.renderer.GetPropertyBlock(bloqueDestello);
+            else
+                superficie.renderer.GetPropertyBlock(bloqueDestello, superficie.indice);
+
+            bloqueDestello.SetColor(superficie.propiedad, colorDestello);
+            superficie.renderer.SetPropertyBlock(bloqueDestello, superficie.indice);
+        }
+    }
+
+    private IEnumerator Flash()
+    {
+        yield return new WaitForSeconds(duracionDestello);
+        RestaurarColor();
+    }
+
+    private void OnDisable()
+    {
+        if (rutinaDestello == null) return;
+        StopCoroutine(rutinaDestello);
+        RestaurarColor();
     }
 
     private void RestaurarColor()
     {
-        for (int i = 0; i < materiales.Length; i++)
+        foreach (Superficie superficie in superficies)
         {
-            for (int j = 0; j < materiales[i].Length; j++)
-            {
-                int propiedad = propiedadesColor[i][j];
+            if (superficie.renderer == null) continue;
 
-                if (propiedad != -1)
-                    materiales[i][j].SetColor(propiedad, coloresOriginales[i][j]);
-            }
+            superficie.renderer.SetPropertyBlock(
+                superficie.original.isEmpty ? null : superficie.original, superficie.indice);
         }
+
+        rutinaDestello = null;
     }
 }
