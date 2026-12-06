@@ -52,7 +52,7 @@ internal static class SonidoCombate
     {
         fuente.transform.position = posicion;
         fuente.clip = clip;
-        fuente.volume = Mathf.Clamp01(volumen * ObtenerGanancia(clip));
+        fuente.volume = Mathf.Clamp01(volumen * ObtenerGanancia(clip) * PreferenciasAudio.Efectos);
         fuente.Play();
     }
 

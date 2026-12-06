@@ -6,6 +6,7 @@ using UnityEngine.UI;
 public sealed class PantallaMuerte : MonoBehaviour
 {
     [SerializeField] private Button botonReiniciar;
+    [SerializeField] private Button botonSalir;
 
     private bool mostrada;
     private float escalaAnterior;
@@ -13,6 +14,7 @@ public sealed class PantallaMuerte : MonoBehaviour
     private void Awake()
     {
         botonReiniciar.onClick.AddListener(Reiniciar);
+        botonSalir.onClick.AddListener(Salir);
     }
 
     public void Mostrar()
@@ -42,7 +44,18 @@ public sealed class PantallaMuerte : MonoBehaviour
         if (!mostrada || !botonReiniciar.interactable) return;
 
         botonReiniciar.interactable = false;
+        botonSalir.interactable = false;
         Time.timeScale = escalaAnterior;
         SceneManager.LoadScene(gameObject.scene.buildIndex);
+    }
+
+    private void Salir()
+    {
+        if (!mostrada || !botonSalir.interactable) return;
+
+        botonReiniciar.interactable = false;
+        botonSalir.interactable = false;
+        Time.timeScale = escalaAnterior;
+        SceneManager.LoadScene("MenuInicio");
     }
 }

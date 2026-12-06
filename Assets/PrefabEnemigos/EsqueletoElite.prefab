@@ -104,6 +104,10 @@ PrefabInstance:
       propertyPath: probabilidadBotin
       value: 50
       objectReference: {fileID: 0}
+    - target: {fileID: 6982572044901962872, guid: cb792fb3ae6228546b1f4d79f2f8c92a, type: 3}
+      propertyPath: distanciaDeteccion
+      value: 50
+      objectReference: {fileID: 0}
     - target: {fileID: 8343655510194170574, guid: cb792fb3ae6228546b1f4d79f2f8c92a, type: 3}
       propertyPath: colorDestello.b
       value: 0

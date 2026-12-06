@@ -565,6 +565,7 @@ public class JefeRedBoar : MonoBehaviour
 
     public void RecibirDanio(float cantidad)
     {
+        cantidad *= 0.5f;
         if (!activado || muerto || cantidad <= 0f) return;
         vidaActual = Mathf.Max(0f, vidaActual - cantidad);
         efectoImpacto.MostrarFlash();

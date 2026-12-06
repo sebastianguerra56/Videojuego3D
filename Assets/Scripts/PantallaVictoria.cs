@@ -10,6 +10,7 @@ public sealed class PantallaVictoria : MonoBehaviour
     [SerializeField] private Jugador jugador;
     [SerializeField] private GameObject pantalla;
     [SerializeField] private Button botonReiniciar;
+    [SerializeField] private Button botonSalir;
 
     private bool victoriaMostrada;
     private float escalaTiempoAnterior;
@@ -18,6 +19,7 @@ public sealed class PantallaVictoria : MonoBehaviour
     {
         pantalla.SetActive(false);
         botonReiniciar.onClick.AddListener(Reiniciar);
+        botonSalir.onClick.AddListener(Salir);
     }
 
     private void OnEnable()
@@ -55,6 +57,17 @@ public sealed class PantallaVictoria : MonoBehaviour
     private void Reiniciar()
     {
         botonReiniciar.interactable = false;
+        botonSalir.interactable = false;
         SceneManager.LoadScene(gameObject.scene.buildIndex);
+    }
+
+    private void Salir()
+    {
+        if (!victoriaMostrada || !botonSalir.interactable) return;
+
+        botonReiniciar.interactable = false;
+        botonSalir.interactable = false;
+        Time.timeScale = escalaTiempoAnterior;
+        SceneManager.LoadScene("MenuInicio");
     }
 }

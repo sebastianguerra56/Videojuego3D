@@ -7,6 +7,13 @@ public sealed class MusicaCombateJefe : MonoBehaviour
     [SerializeField] private AudioSource fuenteCombate;
     private bool enCombate;
 
+    private void Awake()
+    {
+        if (fuenteAmbiente != null) fuenteAmbiente.volume *= PreferenciasAudio.Musica;
+        if (fuenteCombate != null && fuenteCombate != fuenteAmbiente)
+            fuenteCombate.volume *= PreferenciasAudio.Musica;
+    }
+
     public void Iniciar()
     {
         if (enCombate || fuenteAmbiente == null || fuenteCombate == null ||

@@ -20,11 +20,12 @@ public class Jugador : MonoBehaviour
     [Header("Movimiento")]
     [SerializeField] private float velocidad = 5f;
     [SerializeField] private float multiplicadorCorrer = 1.7f;
-    [SerializeField] private float velocidadGiro = 12f;
+    [SerializeField, Min(0.1f)] private float duracionSprint = 3f;
+    [SerializeField, Min(0.1f)] private float tiempoRecargaSprint = 4f;
 
     [Header("Disparo")]
     [SerializeField] private float alcanceDisparo = 50f;
-    [SerializeField] private float danioDisparo = 20f;
+    [SerializeField] private float danioDisparo = 10f;
     [SerializeField, Min(0f)] private float intervaloDisparo = 0.3f;
     [SerializeField] private LayerMask capasDisparo = ~0;
     [SerializeField] private GameObject prefabBalaSangre;
@@ -41,8 +42,7 @@ public class Jugador : MonoBehaviour
     [SerializeField] private float alcancePoder = 12f;
     [SerializeField] private float danioPoder = 30f;
     [SerializeField] private float recargaPoder = 10f;
-    [SerializeField] private float duracionVueloPoder = 0.7f;
-    [SerializeField] private float alturaArcoPoder = 2f;
+    [SerializeField, Min(0.1f)] private float velocidadVueloPoder = 21.43f;
     [SerializeField] private LayerMask capasEnemigos;
     [SerializeField] private GameObject prefabPoder;
     [SerializeField] private GameObject prefabExplosion;
@@ -63,18 +63,24 @@ public class Jugador : MonoBehaviour
 
     private float proximoDisparo;
     private float proximoPoder;
+    private float reservaSprint = 1f;
+    private bool sprintAgotado;
     private bool poderEnVuelo;
 
     public float TiempoRestantePoder => Mathf.Max(0f, proximoPoder - Time.time);
     public float RecargaPoder => recargaPoder;
+    public float ReservaSprint => reservaSprint;
+    public bool DebeSoltarSprint => sprintAgotado && reservaSprint == 1f;
 
     private Rigidbody cuerpo;
+    private CapsuleCollider capsulaJugador;
     private ControllerPlayer controles;
     private Camera camaraComponente;
 
     private void Awake()
     {
         cuerpo = GetComponent<Rigidbody>();
+        capsulaJugador = GetComponent<CapsuleCollider>();
         controles = new ControllerPlayer();
 
         // Si no asignas el Animator en el Inspector, lo busca en el modelo hijo.
@@ -111,7 +117,7 @@ public class Jugador : MonoBehaviour
 
     private void Update()
     {
-        if (controles.Player.Atacar.WasPressedThisFrame())
+        if (controles.Player.Atacar.IsPressed())
             Disparar();
 
         if (controles.Player.Habilidad.WasPressedThisFrame())
@@ -143,7 +149,19 @@ public class Jugador : MonoBehaviour
             ? direccionSinNormalizar.normalized
             : Vector3.zero;
 
-        bool estaCorriendo = controles.Player.Correr.IsPressed();
+        bool quiereCorrer = controles.Player.Correr.IsPressed();
+        bool estaCorriendo = quiereCorrer && !sprintAgotado && intensidadMovimiento > 0.001f;
+        if (estaCorriendo)
+        {
+            reservaSprint = Mathf.MoveTowards(reservaSprint, 0f, Time.fixedDeltaTime / duracionSprint);
+            sprintAgotado = reservaSprint == 0f;
+        }
+        else
+        {
+            reservaSprint = Mathf.MoveTowards(reservaSprint, 1f, Time.fixedDeltaTime / tiempoRecargaSprint);
+            if (!quiereCorrer && reservaSprint == 1f)
+                sprintAgotado = false;
+        }
 
         float velocidadActual = estaCorriendo
             ? velocidad * multiplicadorCorrer
@@ -163,36 +181,15 @@ public class Jugador : MonoBehaviour
             animator.SetFloat(VelocidadHash, valorAnimacion);
         }
 
-        // La orientación sigue el punto del suelo bajo el mouse, incluso en reposo.
-        if (IntentarObtenerPuntoMouse(out Vector3 puntoMouse))
-        {
-            Vector3 origenApuntado = puntoDisparo != null
-                ? puntoDisparo.position
-                : cuerpo.position;
-
-            Vector3 direccionMouse = puntoMouse - origenApuntado;
-            direccionMouse.y = 0f;
-
-            if (direccionMouse.sqrMagnitude > 0.001f)
-            {
-                Quaternion giroObjetivo = Quaternion.LookRotation(direccionMouse);
-
-                cuerpo.MoveRotation(giroObjetivo);
-            }
-            else
-            {
-                cuerpo.angularVelocity = Vector3.zero;
-            }
-        }
+        if (IntentarObtenerDireccionApuntado(out Vector3 direccionMouse))
+            cuerpo.MoveRotation(Quaternion.LookRotation(direccionMouse));
         else
-        {
             cuerpo.angularVelocity = Vector3.zero;
-        }
     }
 
-    private bool IntentarObtenerPuntoMouse(out Vector3 punto)
+    private bool IntentarObtenerDireccionApuntado(out Vector3 direccion)
     {
-        punto = Vector3.zero;
+        direccion = Vector3.zero;
 
         if (camaraComponente == null || Mouse.current == null)
             return false;
@@ -201,39 +198,24 @@ public class Jugador : MonoBehaviour
             Mouse.current.position.ReadValue()
         );
 
+        if (capsulaJugador.Raycast(rayo, out _, camaraComponente.farClipPlane))
+            return false;
+
         Plane planoSuelo = new Plane(Vector3.up, cuerpo.position);
 
         if (!planoSuelo.Raycast(rayo, out float distancia))
             return false;
 
-        punto = rayo.GetPoint(distancia);
-        return true;
+        direccion = rayo.GetPoint(distancia) - cuerpo.position;
+        direccion.y = 0f;
+        const float distanciaMinimaApuntado = 0.25f;
+        return direccion.sqrMagnitude > distanciaMinimaApuntado * distanciaMinimaApuntado;
     }
 
     private void Disparar()
     {
-        if (Time.time < proximoDisparo ||
-            puntoDisparo == null ||
-            camaraComponente == null ||
-            Mouse.current == null)
-        {
-            return;
-        }
-
-        Ray rayoCamara = camaraComponente.ScreenPointToRay(
-            Mouse.current.position.ReadValue()
-        );
-
-        Plane planoSuelo = new Plane(Vector3.up, transform.position);
-
-        if (!planoSuelo.Raycast(rayoCamara, out float distancia))
-            return;
-
-        Vector3 puntoObjetivo = rayoCamara.GetPoint(distancia);
-        Vector3 direccion = puntoObjetivo - puntoDisparo.position;
-        direccion.y = 0f;
-
-        if (direccion.sqrMagnitude < 0.001f)
+        if (Time.time < proximoDisparo || puntoDisparo == null ||
+            !IntentarObtenerDireccionApuntado(out Vector3 direccion))
             return;
 
         direccion.Normalize();
@@ -321,40 +303,21 @@ public class Jugador : MonoBehaviour
             return;
         }
 
-        if (camaraComponente == null ||
-            Mouse.current == null ||
-            prefabPoder == null)
+        if (prefabPoder == null)
         {
-            Debug.LogWarning(
-                "Asigna la cámara, el punto de disparo y el prefab del poder."
-            );
+            Debug.LogWarning("Asigna el prefab del poder.", this);
             return;
         }
 
-        Ray rayoCamara = camaraComponente.ScreenPointToRay(
-            Mouse.current.position.ReadValue()
-        );
-
-        Plane planoSuelo = new Plane(Vector3.up, transform.position);
-
-        if (!planoSuelo.Raycast(rayoCamara, out float distancia))
+        Vector3 direccion = Vector3.ProjectOnPlane(cuerpo.rotation * Vector3.forward, Vector3.up);
+        if (direccion.sqrMagnitude < 0.001f)
             return;
-
-        Vector3 destino = rayoCamara.GetPoint(distancia);
-        Vector3 desdeJugador = destino - transform.position;
-        desdeJugador.y = 0f;
-
-        if (desdeJugador.magnitude > alcancePoder)
-        {
-            destino = transform.position +
-                      desdeJugador.normalized * alcancePoder;
-        }
 
         proximoPoder = Time.time + recargaPoder;
-        StartCoroutine(LanzarPoder(destino));
+        StartCoroutine(LanzarPoder(direccion.normalized));
     }
 
-    private IEnumerator LanzarPoder(Vector3 destino)
+    private IEnumerator LanzarPoder(Vector3 direccion)
     {
         poderEnVuelo = true;
 
@@ -363,13 +326,12 @@ public class Jugador : MonoBehaviour
             : transform.position + Vector3.up;
 
         // El proyectil avanza horizontalmente a la altura del punto de disparo.
-        Vector3 finVuelo = new Vector3(destino.x, inicio.y, destino.z);
-        Vector3 direccionVuelo = (finVuelo - inicio).normalized;
+        Vector3 finVuelo = inicio + direccion * alcancePoder;
 
         GameObject proyectil = Instantiate(
             prefabPoder,
             inicio,
-            Quaternion.identity
+            Quaternion.LookRotation(direccion)
         );
         SonidoCombate.Reproducir(sonidoLanzarPoder, inicio, 0.25f);
 
@@ -384,34 +346,26 @@ public class Jugador : MonoBehaviour
             rb.useGravity = false;
         }
 
-        if (direccionVuelo.sqrMagnitude > 0.001f)
-        {
-            proyectil.transform.rotation =
-                Quaternion.LookRotation(direccionVuelo);
-        }
-
         Vector3 posicionAnterior = inicio;
-        Vector3 puntoImpacto = destino;
-        float tiempo = 0f;
-        float duracion = Mathf.Max(0.05f, duracionVueloPoder);
-        bool choco = false;
+        Vector3 puntoImpacto = new Vector3(finVuelo.x, cuerpo.position.y, finVuelo.z);
+        float velocidadVuelo = Mathf.Max(0.1f, velocidadVueloPoder);
 
-        while (tiempo < duracion)
+        while (posicionAnterior != finVuelo)
         {
-            tiempo += Time.deltaTime;
-            float avance = Mathf.Clamp01(tiempo / duracion);
+            yield return null;
 
-            Vector3 siguientePosicion =
-                Vector3.Lerp(inicio, finVuelo, avance);
+            Vector3 siguientePosicion = Vector3.MoveTowards(
+                posicionAnterior, finVuelo, velocidadVuelo * Time.deltaTime);
 
             Vector3 tramo = siguientePosicion - posicionAnterior;
+            float distanciaTramo = tramo.magnitude;
 
-            if (tramo.sqrMagnitude > 0.0001f)
+            if (distanciaTramo > 0f)
             {
                 RaycastHit[] impactos = Physics.RaycastAll(
                     posicionAnterior,
-                    tramo.normalized,
-                    tramo.magnitude,
+                    tramo / distanciaTramo,
+                    distanciaTramo,
                     capasImpactoPoder,
                     QueryTriggerInteraction.Collide
                 );
@@ -443,21 +397,15 @@ public class Jugador : MonoBehaviour
                 {
                     puntoImpacto = impactoCercano.point;
                     proyectil.transform.position = puntoImpacto;
-                    choco = true;
                     break;
                 }
             }
 
             proyectil.transform.position = siguientePosicion;
             posicionAnterior = siguientePosicion;
-
-            yield return null;
         }
 
         Destroy(proyectil);
-
-        if (!choco)
-            puntoImpacto = destino;
 
         SonidoCombate.Reproducir(sonidoExplosionPoder, puntoImpacto, 0.75f);
 

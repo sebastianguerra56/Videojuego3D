@@ -16,6 +16,8 @@ public class HUDJugador : MonoBehaviour
     [SerializeField] private TMP_Text textoVida;
     [SerializeField] private Slider barraPoder;
     [SerializeField] private TMP_Text textoPoder;
+    [SerializeField] private Slider barraSprint;
+    [SerializeField] private TMP_Text textoSprint;
     [SerializeField] private TMP_Text textoLlaves;
 
     [Header("Interfaz: jefe (opcional)")]
@@ -38,6 +40,7 @@ public class HUDJugador : MonoBehaviour
             animacionVida = new BarraVidaAnimada(barraVida);
         }
         if (barraPoder != null) barraPoder.interactable = false;
+        if (barraSprint != null) barraSprint.interactable = false;
         if (barraVidaJefe != null)
         {
             barraVidaJefe.interactable = false;
@@ -56,6 +59,7 @@ public class HUDJugador : MonoBehaviour
 
         ActualizarVida();
         ActualizarPoder();
+        ActualizarSprint();
         ActualizarLlaves();
         ActualizarJefe();
     }
@@ -119,6 +123,22 @@ public class HUDJugador : MonoBehaviour
             textoPoder.text = restante <= 0f
                 ? "LISTO"
                 : $"{restante:0.0} s";
+    }
+
+    private void ActualizarSprint()
+    {
+        if (jugador == null) return;
+
+        if (barraSprint != null)
+            barraSprint.SetValueWithoutNotify(jugador.ReservaSprint);
+
+        if (textoSprint != null)
+        {
+            if (jugador.DebeSoltarSprint)
+                textoSprint.SetText("SUELTA\nSHIFT");
+            else
+                textoSprint.SetText("{0:0}%", Mathf.FloorToInt(jugador.ReservaSprint * 100f));
+        }
     }
 
     private void ActualizarLlaves()

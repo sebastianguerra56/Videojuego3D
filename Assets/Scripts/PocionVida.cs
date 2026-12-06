@@ -29,8 +29,15 @@ public sealed class PocionVida : MonoBehaviour
         SonidoCombate.Reproducir(sonidoRecogida, posicion, 0.55f);
         if (efectoCuracion != null)
         {
-            GameObject efecto = Instantiate(efectoCuracion, posicion + Vector3.up * 0.65f, Quaternion.identity);
-            efecto.transform.SetParent(jugador.transform, true);
+            Vector3 centro = jugador.TryGetComponent(out CapsuleCollider capsula)
+                ? capsula.transform.TransformPoint(capsula.center)
+                : posicion;
+            GameObject efecto = Instantiate(efectoCuracion, centro, jugador.transform.rotation, jugador.transform);
+            foreach (ParticleSystem particulas in efecto.GetComponentsInChildren<ParticleSystem>())
+            {
+                ParticleSystem.MainModule ajustes = particulas.main;
+                ajustes.simulationSpace = ParticleSystemSimulationSpace.Local;
+            }
             Destroy(efecto, 0.85f);
         }
         Destroy(gameObject);
