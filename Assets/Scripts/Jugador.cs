@@ -19,9 +19,13 @@ public class Jugador : MonoBehaviour
 
     [Header("Movimiento")]
     [SerializeField] private float velocidad = 5f;
-    [SerializeField] private float multiplicadorCorrer = 1.7f;
-    [SerializeField, Min(0.1f)] private float duracionSprint = 3f;
-    [SerializeField, Min(0.1f)] private float tiempoRecargaSprint = 4f;
+
+    [Header("Dash")]
+    [SerializeField, Min(0.02f)] private float duracionDash = 0.24f;
+    [SerializeField, Min(0.1f)] private float velocidadDash = 18f;
+    [SerializeField, Min(0.1f)] private float recargaDash = 4f;
+    [SerializeField] private ParticleSystem humoDash;
+
 
     [Header("Disparo")]
     [SerializeField] private float alcanceDisparo = 50f;
@@ -63,14 +67,26 @@ public class Jugador : MonoBehaviour
 
     private float proximoDisparo;
     private float proximoPoder;
-    private float reservaSprint = 1f;
-    private bool sprintAgotado;
+    public const int CargasMaximasDash = 3;
+    private float finRecargaDash;
+    private float finDash;
+    private Vector3 direccionDash;
+    private Renderer[] renderersDash;
+    private bool[] visibilidadAnterior;
+    private ParticleSystem humoActivo;
+    private CollisionDetectionMode deteccionAnterior;
     private bool poderEnVuelo;
+    private float finEmpuje;
 
     public float TiempoRestantePoder => Mathf.Max(0f, proximoPoder - Time.time);
     public float RecargaPoder => recargaPoder;
-    public float ReservaSprint => reservaSprint;
-    public bool DebeSoltarSprint => sprintAgotado && reservaSprint == 1f;
+    public bool EstaEnDash { get; private set; }
+    public int CargasDash { get; private set; } = CargasMaximasDash;
+    public float TiempoRestanteDash => CargasDash < CargasMaximasDash ? Mathf.Max(0f, finRecargaDash - Time.time) : 0f;
+    public float ProgresoDash => CargasDash == CargasMaximasDash
+        ? 1f
+        : (CargasDash + Mathf.Clamp01(1f - TiempoRestanteDash / recargaDash)) / CargasMaximasDash;
+
 
     private Rigidbody cuerpo;
     private CapsuleCollider capsulaJugador;
@@ -108,6 +124,7 @@ public class Jugador : MonoBehaviour
     private void OnDisable()
     {
         controles.Player.Disable();
+        TerminarDash();
     }
 
     private void OnDestroy()
@@ -117,6 +134,20 @@ public class Jugador : MonoBehaviour
 
     private void Update()
     {
+        if (CargasDash < CargasMaximasDash && Time.time >= finRecargaDash)
+        {
+            CargasDash++;
+            finRecargaDash = CargasDash < CargasMaximasDash ? Time.time + recargaDash : 0f;
+        }
+
+        if (controles.Player.Dash.WasPressedThisFrame())
+        {
+            Vector3 direccion = LeerMovimiento();
+            IniciarDash(direccion.sqrMagnitude > 0.001f ? direccion : cuerpo.rotation * Vector3.forward);
+        }
+
+        if (EstaEnDash) return;
+
         if (controles.Player.Atacar.IsPressed())
             Disparar();
 
@@ -124,55 +155,40 @@ public class Jugador : MonoBehaviour
             UsarPoder();
     }
 
+    public void RecibirEmpuje(Vector3 direccion, float velocidad, float duracion)
+    {
+        if (cuerpo.isKinematic || EstaEnDash) return;
+
+        cuerpo.AddForce(direccion * velocidad, ForceMode.VelocityChange);
+        finEmpuje = Mathf.Max(finEmpuje, Time.time + duracion);
+    }
+
     private void FixedUpdate()
     {
-        if (camara == null)
+        if (EstaEnDash)
+        {
+            if (Time.fixedTime < finDash)
+            {
+                cuerpo.linearVelocity = direccionDash * velocidadDash + Vector3.up * cuerpo.linearVelocity.y;
+                return;
+            }
+
+            TerminarDash();
+        }
+
+        if (camara == null || Time.time < finEmpuje)
             return;
 
-        Vector2 entrada = controles.Player.Moverse.ReadValue<Vector2>();
-        entrada = Vector2.ClampMagnitude(entrada, 1f);
-
-        if (entrada.magnitude < zonaMuerta)
-            entrada = Vector2.zero;
-
-        Vector3 adelante = Vector3.ProjectOnPlane(
-            camara.forward, Vector3.up).normalized;
-
-        Vector3 derecha = Vector3.ProjectOnPlane(
-            camara.right, Vector3.up).normalized;
-
-        Vector3 direccionSinNormalizar =
-            adelante * entrada.y + derecha * entrada.x;
-
+        Vector3 direccionSinNormalizar = LeerMovimiento();
         float intensidadMovimiento = Mathf.Clamp01(direccionSinNormalizar.magnitude);
-        Vector3 direccionMovimiento = intensidadMovimiento > 0.001f
-            ? direccionSinNormalizar.normalized
-            : Vector3.zero;
-
-        bool quiereCorrer = controles.Player.Correr.IsPressed();
-        bool estaCorriendo = quiereCorrer && !sprintAgotado && intensidadMovimiento > 0.001f;
-        if (estaCorriendo)
-        {
-            reservaSprint = Mathf.MoveTowards(reservaSprint, 0f, Time.fixedDeltaTime / duracionSprint);
-            sprintAgotado = reservaSprint == 0f;
-        }
-        else
-        {
-            reservaSprint = Mathf.MoveTowards(reservaSprint, 1f, Time.fixedDeltaTime / tiempoRecargaSprint);
-            if (!quiereCorrer && reservaSprint == 1f)
-                sprintAgotado = false;
-        }
-
-        float velocidadActual = estaCorriendo
-            ? velocidad * multiplicadorCorrer
-            : velocidad;
+        Vector3 direccionMovimiento = direccionSinNormalizar.normalized;
 
         Vector3 velocidadVertical = cuerpo.linearVelocity;
 
         cuerpo.linearVelocity = new Vector3(
-            direccionMovimiento.x * velocidadActual * intensidadMovimiento,
+            direccionMovimiento.x * velocidad * intensidadMovimiento,
             velocidadVertical.y,
-            direccionMovimiento.z * velocidadActual * intensidadMovimiento
+            direccionMovimiento.z * velocidad * intensidadMovimiento
         );
 
         if (animator != null)
@@ -185,6 +201,81 @@ public class Jugador : MonoBehaviour
             cuerpo.MoveRotation(Quaternion.LookRotation(direccionMouse));
         else
             cuerpo.angularVelocity = Vector3.zero;
+    }
+
+    private Vector3 LeerMovimiento()
+    {
+        Vector2 entrada = Vector2.ClampMagnitude(controles.Player.Moverse.ReadValue<Vector2>(), 1f);
+        if (entrada.magnitude < zonaMuerta) return Vector3.zero;
+
+        Transform referencia = camara != null ? camara : transform;
+        return Vector3.ProjectOnPlane(referencia.forward, Vector3.up).normalized * entrada.y +
+            Vector3.ProjectOnPlane(referencia.right, Vector3.up).normalized * entrada.x;
+    }
+
+    private void IniciarDash(Vector3 direccion)
+    {
+        if (EstaEnDash || CargasDash <= 0 || cuerpo.isKinematic || Time.time < finEmpuje) return;
+
+        direccionDash = Vector3.ProjectOnPlane(direccion, Vector3.up).normalized;
+        if (direccionDash.sqrMagnitude < 0.001f) return;
+
+        EstaEnDash = true;
+        if (CargasDash == CargasMaximasDash)
+            finRecargaDash = Time.time + recargaDash;
+        CargasDash--;
+        finDash = Time.time + duracionDash;
+
+        deteccionAnterior = cuerpo.collisionDetectionMode;
+        cuerpo.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+        cuerpo.linearVelocity = direccionDash * velocidadDash + Vector3.up * cuerpo.linearVelocity.y;
+
+        if (humoDash == null) return;
+
+        if (renderersDash == null)
+        {
+            var modelos = new List<Renderer>();
+            foreach (Renderer renderer in GetComponentsInChildren<Renderer>(true))
+                if (renderer is MeshRenderer or SkinnedMeshRenderer) modelos.Add(renderer);
+            renderersDash = modelos.ToArray();
+            visibilidadAnterior = new bool[renderersDash.Length];
+        }
+
+        for (int i = 0; i < renderersDash.Length; i++)
+        {
+            Renderer renderer = renderersDash[i];
+            if (renderer == null) continue;
+            visibilidadAnterior[i] = renderer.forceRenderingOff;
+            renderer.forceRenderingOff = true;
+        }
+
+        humoActivo = Instantiate(humoDash, cuerpo.position + Vector3.up * 0.8f, Quaternion.identity);
+        humoActivo.transform.SetParent(transform, true);
+        Destroy(humoActivo.gameObject, duracionDash + 0.8f);
+    }
+
+    private void TerminarDash()
+    {
+        if (!EstaEnDash) return;
+
+        EstaEnDash = false;
+        cuerpo.collisionDetectionMode = deteccionAnterior;
+        if (!cuerpo.isKinematic) cuerpo.linearVelocity = Vector3.up * cuerpo.linearVelocity.y;
+
+        if (renderersDash != null)
+        {
+            for (int i = 0; i < renderersDash.Length; i++)
+            {
+                Renderer renderer = renderersDash[i];
+                if (renderer != null) renderer.forceRenderingOff = visibilidadAnterior[i];
+            }
+        }
+
+        if (humoActivo != null)
+        {
+            humoActivo.Stop(true, ParticleSystemStopBehavior.StopEmitting);
+            humoActivo = null;
+        }
     }
 
     private bool IntentarObtenerDireccionApuntado(out Vector3 direccion)

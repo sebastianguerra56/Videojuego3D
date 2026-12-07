@@ -17,6 +17,7 @@ public class VidaJugador : MonoBehaviour
 
     private float vidaActual;
     private bool muerteEnProceso;
+    private Jugador controlJugador;
 
     public float VidaActual => vidaActual;
     public float VidaMaxima => vidaMaxima;
@@ -25,6 +26,7 @@ public class VidaJugador : MonoBehaviour
     private void Awake()
     {
         vidaActual = vidaMaxima;
+        controlJugador = GetComponent<Jugador>();
         if (animator == null)
             animator = GetComponentInChildren<Animator>(true);
     }
@@ -40,7 +42,7 @@ public class VidaJugador : MonoBehaviour
 
     public void RecibirDanio(float cantidad)
     {
-        if (muerteEnProceso || cantidad <= 0f) return;
+        if (muerteEnProceso || cantidad <= 0f || (controlJugador != null && controlJugador.EstaEnDash)) return;
 
         vidaActual = Mathf.Max(0f, vidaActual - cantidad);
         Debug.Log($"Vida del jugador: {vidaActual}/{vidaMaxima}");
@@ -54,7 +56,6 @@ public class VidaJugador : MonoBehaviour
         muerteEnProceso = true;
 
         // Desactiva controles y movimiento, dejando activo el Animator del modelo.
-        Jugador controlJugador = GetComponent<Jugador>();
         if (controlJugador != null) controlJugador.enabled = false;
 
         Rigidbody cuerpo = GetComponent<Rigidbody>();

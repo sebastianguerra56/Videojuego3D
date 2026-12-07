@@ -1,5 +1,5 @@
 using UnityEngine;
-using UnityEngine.InputSystem;
+// using UnityEngine.InputSystem; // Necesario para reactivar la órbita con el mouse.
 
 public class CamaraSeguir : MonoBehaviour
 {
@@ -8,8 +8,15 @@ public class CamaraSeguir : MonoBehaviour
     [SerializeField] private float suavizado = 8f;
     [SerializeField] private float alturaObjetivo = 1f;
 
+    [SerializeField, Min(0f)] private float adelantoMovimiento = 0.18f;
+    [SerializeField, Min(0f)] private float adelantoMaximo = 0.9f;
+
+    [Header("Encuadre de la arena")]
+    [SerializeField] private JefeRedBoar jefe;
+    [SerializeField, Min(1f)] private float distanciaRelativaArena = 1.18f;
+
     [Header("Rotación orbital")]
-    [SerializeField] private float sensibilidadRotacion = 0.15f;
+    // [SerializeField] private float sensibilidadRotacion = 0.15f;
     [SerializeField] private float inclinacionMinima = 20f;
     [SerializeField] private float inclinacionMaxima = 75f;
 
@@ -39,6 +46,7 @@ public class CamaraSeguir : MonoBehaviour
         if (!orbitaInicializada && !InicializarOrbita())
             return;
 
+        /* Rotación manual conservada. Para reactivarla, descomenta también InputSystem y sensibilidadRotacion.
         // Mantén presionado el botón central del mouse y arrastra para rotar.
         if (Mouse.current != null && Mouse.current.middleButton.isPressed)
         {
@@ -48,21 +56,27 @@ public class CamaraSeguir : MonoBehaviour
             pitch = Mathf.Clamp(pitch, inclinacionMinima, inclinacionMaxima);
         }
 
+        */
+
         Quaternion rotacionOrbita = Quaternion.Euler(pitch, yaw, 0f);
         Vector3 desplazamiento = rotacionOrbita * Vector3.back * distancia;
-        Vector3 posicionObjetivo = jugador.position + desplazamiento;
+        Vector3 puntoMira = Vector3.up * alturaObjetivo;
+        Vector3 desdeEnfoque = desplazamiento - puntoMira;
 
-        transform.position = Vector3.Lerp(
-            transform.position,
-            posicionObjetivo,
-            suavizado * Time.deltaTime
-        );
+        Vector3 adelanto = Vector3.zero;
+        if (jugadorRigidbody != null)
+        {
+            Vector3 velocidad = Vector3.ProjectOnPlane(jugadorRigidbody.linearVelocity, Vector3.up);
+            adelanto = Vector3.ClampMagnitude(velocidad * adelantoMovimiento, adelantoMaximo);
+        }
 
-        Vector3 puntoMira = jugador.position + Vector3.up * alturaObjetivo;
-        Vector3 direccionMira = puntoMira - transform.position;
+        bool enArena = jefe != null && jefe.isActiveAndEnabled && jefe.EstaActivado && !jefe.EstaMuerto;
+        float zoom = enArena ? distanciaRelativaArena : 1f;
+        Vector3 posicionObjetivo = jugador.position + puntoMira + adelanto + desdeEnfoque * zoom;
 
-        if (direccionMira.sqrMagnitude > 0.001f)
-            transform.rotation = Quaternion.LookRotation(direccionMira, Vector3.up);
+        float factor = 1f - Mathf.Exp(-suavizado * Time.deltaTime);
+        transform.position = Vector3.Lerp(transform.position, posicionObjetivo, factor);
+        transform.rotation = Quaternion.LookRotation(-desdeEnfoque, Vector3.up);
     }
 
     private bool InicializarOrbita()

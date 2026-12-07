@@ -1,3 +1,4 @@
+using System.Collections;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -39,9 +40,6 @@ public sealed class MenuInicio : MonoBehaviour
         reproductor.loop = true;
         reproductor.volume = volumenMenu * PreferenciasAudio.Musica;
         if (pistaMenu != null) reproductor.Play();
-
-        CrearTexto(principal, "CRIPTA DE\nSANGRE", 78f, 0f, 220f, 485f, 184f, Marfil);
-        CrearImagen(principal, "Separador", 0f, 15f, 278f, 2f, Cobre);
         jugar.onClick.AddListener(IniciarPartida);
         abrirOpciones.onClick.AddListener(AbrirOpciones);
         salir.onClick.AddListener(Salir);
@@ -93,9 +91,17 @@ public sealed class MenuInicio : MonoBehaviour
         SceneManager.LoadSceneAsync("MainScene");
     }
 
-    private static void Salir()
+    private void Salir()
+    {
+        salir.interactable = false;
+        StartCoroutine(SalirDespuesDelClic());
+    }
+
+    private static IEnumerator SalirDespuesDelClic()
     {
         PlayerPrefs.Save();
+        if (PreferenciasAudio.Efectos > 0f)
+            yield return new WaitForSecondsRealtime(0.18f);
 #if UNITY_EDITOR
         UnityEditor.EditorApplication.isPlaying = false;
 #else
@@ -119,39 +125,5 @@ public sealed class MenuInicio : MonoBehaviour
             cambiar(nuevoValor);
             porcentaje.SetText("{0:0}%", nuevoValor * 100f);
         });
-    }
-
-    private TextMeshProUGUI CrearTexto(Transform padre, string texto, float letra, float x, float y,
-        float ancho, float alto, Color color)
-    {
-        var etiqueta = CrearRect(padre, texto, x, y, ancho, alto).gameObject.AddComponent<TextMeshProUGUI>();
-        etiqueta.font = fuente;
-        etiqueta.text = texto;
-        etiqueta.fontSize = letra;
-        etiqueta.enableAutoSizing = true;
-        etiqueta.fontSizeMin = letra * 0.7f;
-        etiqueta.fontSizeMax = letra;
-        etiqueta.alignment = TextAlignmentOptions.Center;
-        etiqueta.color = color;
-        etiqueta.raycastTarget = false;
-        return etiqueta;
-    }
-
-    private static Image CrearImagen(Transform padre, string nombre, float x, float y, float ancho,
-        float alto, Color color)
-    {
-        Image imagen = CrearRect(padre, nombre, x, y, ancho, alto).gameObject.AddComponent<Image>();
-        imagen.color = color;
-        return imagen;
-    }
-
-    private static RectTransform CrearRect(Transform padre, string nombre, float x, float y, float ancho, float alto)
-    {
-        var rect = new GameObject(nombre, typeof(RectTransform)).GetComponent<RectTransform>();
-        rect.SetParent(padre, false);
-        rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
-        rect.anchoredPosition = new Vector2(x, y);
-        rect.sizeDelta = new Vector2(ancho, alto);
-        return rect;
     }
 }

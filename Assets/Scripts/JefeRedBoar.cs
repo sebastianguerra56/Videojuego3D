@@ -38,6 +38,14 @@ public class JefeRedBoar : MonoBehaviour
     [SerializeField] private float demoraImpactoCercano = 0.65f;
     [SerializeField] private float recargaAtaqueCercano = 2.2f;
 
+    [Header("Pisotón")]
+    [SerializeField, Min(0.1f)] private float radioPisoton = 4.5f;
+    [SerializeField, Min(0.1f)] private float avisoPisoton = 0.7f;
+    [SerializeField, Min(0.1f)] private float recargaPisoton = 6f;
+    [SerializeField, Min(0f)] private float danioPisoton = 15f;
+    [SerializeField, Min(0f)] private float fuerzaPisoton = 7f;
+    [SerializeField, Min(0f)] private float duracionEmpujePisoton = 0.45f;
+
     [Header("Embestida")]
     [SerializeField, Min(0f)] private float distanciaMinimaEmbestida = 5f;
     [SerializeField, Min(0f)] private float alcanceEmbestida = 13f;
@@ -88,6 +96,8 @@ public class JefeRedBoar : MonoBehaviour
     private float proximaEmbestida;
     private bool embistiendo;
     private Coroutine embestidaActual;
+    private Coroutine pisotonActual;
+    private float proximoPisoton;
     private LineRenderer lineaEmbestida;
     private readonly RaycastHit[] suelosAviso = new RaycastHit[12];
     private EsqueletoEnemigo magoInvocado;
@@ -192,6 +202,12 @@ public class JefeRedBoar : MonoBehaviour
 
         if (atacando) return;
 
+        if (Time.time >= proximoAtaque && Time.time >= proximoPisoton && distancia <= radioPisoton)
+        {
+            pisotonActual = StartCoroutine(Pisotear());
+            return;
+        }
+
         if (Time.time >= proximoAtaque && Time.time >= proximaEmbestida &&
             distancia >= distanciaMinimaEmbestida && distancia <= alcanceEmbestida)
         {
@@ -225,6 +241,71 @@ public class JefeRedBoar : MonoBehaviour
                     IntentarAtaqueDistancia();
             }
         }
+    }
+
+    private IEnumerator Pisotear()
+    {
+        atacando = true;
+        MirarAlJugador();
+        ReproducirAnimacion("HornAttack");
+        Vector3 centro = cuerpo.position;
+        MostrarAvisoPisoton(centro);
+        yield return new WaitForSeconds(avisoPisoton);
+
+        OcultarAvisoEmbestida();
+        SonidoCombate.Reproducir(sonidoAtaqueCercano, centro, 0.65f);
+        AplicarPisoton(centro);
+        yield return new WaitForSeconds(0.45f);
+
+        proximoPisoton = Time.time + recargaPisoton;
+        proximoAtaque = Time.time + 0.5f;
+        ReproducirAnimacion("Idle");
+        pisotonActual = null;
+        atacando = false;
+    }
+
+    private void AplicarPisoton(Vector3 centro)
+    {
+        var esqueletos = new HashSet<EsqueletoEnemigo>();
+        var jugadores = new HashSet<VidaJugador>();
+        Collider[] impactos = Physics.OverlapSphere(centro + Vector3.up * 0.65f, radioPisoton,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+
+        foreach (Collider impacto in impactos)
+        {
+            var esqueleto = impacto.GetComponentInParent<EsqueletoEnemigo>();
+            if (esqueleto != null && esqueletos.Add(esqueleto))
+                esqueleto.RecibirEmpuje(centro, fuerzaPisoton, duracionEmpujePisoton);
+
+            var vida = impacto.GetComponentInParent<VidaJugador>();
+            if (vida == null || vida.EstaMuerto || !jugadores.Add(vida)) continue;
+
+            vida.RecibirDanio(danioPisoton);
+            if (!vida.EstaMuerto && vida.TryGetComponent(out Jugador jugadorImpactado))
+            {
+                Vector3 direccion = Vector3.ProjectOnPlane(vida.transform.position - centro, Vector3.up);
+                if (direccion.sqrMagnitude < 0.001f) direccion = transform.forward;
+                jugadorImpactado.RecibirEmpuje(direccion.normalized, fuerzaPisoton, duracionEmpujePisoton);
+            }
+        }
+    }
+
+    private void MostrarAvisoPisoton(Vector3 centro)
+    {
+        if (materialAvisoEmbestida == null) return;
+
+        const int segmentos = 48;
+        var puntos = new List<Vector3>(segmentos);
+        float altura = ProyectarAvisoEnSuelo(centro, out Vector3 sueloCentro)
+            ? sueloCentro.y : centro.y + 0.045f;
+        for (int i = 0; i < segmentos; i++)
+        {
+            float angulo = i * 2f * Mathf.PI / segmentos;
+            Vector3 punto = centro + new Vector3(Mathf.Cos(angulo), 0f, Mathf.Sin(angulo)) * radioPisoton;
+            puntos.Add(ProyectarAvisoEnSuelo(punto, out Vector3 suelo) ? suelo : new Vector3(punto.x, altura, punto.z));
+        }
+
+        DibujarAviso(puntos, true, 0.16f);
     }
 
     private IEnumerator Embestir(Vector3 direccion)
@@ -348,6 +429,11 @@ public class JefeRedBoar : MonoBehaviour
 
         if (puntos.Count < 2 || longitud <= 0.01f) return;
 
+        DibujarAviso(puntos, false, anchoAvisoEmbestida);
+    }
+
+    private void DibujarAviso(List<Vector3> puntos, bool cerrar, float ancho)
+    {
         if (lineaEmbestida == null)
         {
             var objeto = new GameObject("Aviso de embestida");
@@ -361,7 +447,8 @@ public class JefeRedBoar : MonoBehaviour
             lineaEmbestida.receiveShadows = false;
         }
 
-        lineaEmbestida.widthMultiplier = anchoAvisoEmbestida;
+        lineaEmbestida.loop = cerrar;
+        lineaEmbestida.widthMultiplier = ancho;
         lineaEmbestida.positionCount = puntos.Count;
         lineaEmbestida.SetPositions(puntos.ToArray());
         lineaEmbestida.enabled = true;
@@ -396,6 +483,13 @@ public class JefeRedBoar : MonoBehaviour
     private void OnDisable()
     {
         OcultarAvisoEmbestida();
+        if (pisotonActual != null)
+        {
+            StopCoroutine(pisotonActual);
+            pisotonActual = null;
+            atacando = false;
+        }
+
         if (embestidaActual == null) return;
 
         StopCoroutine(embestidaActual);
@@ -594,6 +688,8 @@ public class JefeRedBoar : MonoBehaviour
         faseDos = true;
         atacando = true;
         StopAllCoroutines();
+        pisotonActual = null;
+        OcultarAvisoEmbestida();
         ReproducirAnimacion("Scream");
         InvocarOleada();
         StartCoroutine(FinTransicionFase());
@@ -750,6 +846,7 @@ public class JefeRedBoar : MonoBehaviour
         muerto = true;
         OcultarAvisoEmbestida();
         embestidaActual = null;
+        pisotonActual = null;
         AlMorir?.Invoke();
         StopAllCoroutines();
         DetenerEnemigosRestantes();

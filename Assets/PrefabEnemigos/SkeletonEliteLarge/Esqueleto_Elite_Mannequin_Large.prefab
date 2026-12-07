@@ -102,7 +102,6 @@ MonoBehaviour:
   objetivo: {fileID: 0}
   animator: {fileID: 134581973124101506}
   hitboxArma: {fileID: 2732439525828297263}
-  distanciaDeteccion: 50
   velocidad: 3
   velocidadGiro: 10
   sonidoPaso: {fileID: 8300000, guid: 1736bf055c4c4c16a6bc8823712bdc78, type: 3}

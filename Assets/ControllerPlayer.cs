@@ -113,7 +113,7 @@ public partial class @ControllerPlayer: IInputActionCollection2, IDisposable
                     ""priority"": 0
                 },
                 {
-                    ""name"": ""Correr"",
+                    ""name"": ""Dash"",
                     ""type"": ""Button"",
                     ""id"": ""bad6cb1d-2ed0-47e0-b2cd-b5823d62c531"",
                     ""expectedControlType"": """",
@@ -207,7 +207,7 @@ public partial class @ControllerPlayer: IInputActionCollection2, IDisposable
                     ""interactions"": """",
                     ""processors"": """",
                     ""groups"": """",
-                    ""action"": ""Correr"",
+                    ""action"": ""Dash"",
                     ""isComposite"": false,
                     ""isPartOfComposite"": false
                 },
@@ -231,7 +231,7 @@ public partial class @ControllerPlayer: IInputActionCollection2, IDisposable
         m_Player = asset.FindActionMap("Player", throwIfNotFound: true);
         m_Player_Moverse = m_Player.FindAction("Moverse", throwIfNotFound: true);
         m_Player_Atacar = m_Player.FindAction("Atacar", throwIfNotFound: true);
-        m_Player_Correr = m_Player.FindAction("Correr", throwIfNotFound: true);
+        m_Player_Dash = m_Player.FindAction("Dash", throwIfNotFound: true);
         m_Player_Habilidad = m_Player.FindAction("Habilidad", throwIfNotFound: true);
     }
 
@@ -315,7 +315,7 @@ public partial class @ControllerPlayer: IInputActionCollection2, IDisposable
     private List<IPlayerActions> m_PlayerActionsCallbackInterfaces = new List<IPlayerActions>();
     private readonly InputAction m_Player_Moverse;
     private readonly InputAction m_Player_Atacar;
-    private readonly InputAction m_Player_Correr;
+    private readonly InputAction m_Player_Dash;
     private readonly InputAction m_Player_Habilidad;
     /// <summary>
     /// Provides access to input actions defined in input action map "Player".
@@ -337,9 +337,9 @@ public partial class @ControllerPlayer: IInputActionCollection2, IDisposable
         /// </summary>
         public InputAction @Atacar => m_Wrapper.m_Player_Atacar;
         /// <summary>
-        /// Provides access to the underlying input action "Player/Correr".
+        /// Provides access to the underlying input action "Player/Dash".
         /// </summary>
-        public InputAction @Correr => m_Wrapper.m_Player_Correr;
+        public InputAction @Dash => m_Wrapper.m_Player_Dash;
         /// <summary>
         /// Provides access to the underlying input action "Player/Habilidad".
         /// </summary>
@@ -376,9 +376,9 @@ public partial class @ControllerPlayer: IInputActionCollection2, IDisposable
             @Atacar.started += instance.OnAtacar;
             @Atacar.performed += instance.OnAtacar;
             @Atacar.canceled += instance.OnAtacar;
-            @Correr.started += instance.OnCorrer;
-            @Correr.performed += instance.OnCorrer;
-            @Correr.canceled += instance.OnCorrer;
+            @Dash.started += instance.OnDash;
+            @Dash.performed += instance.OnDash;
+            @Dash.canceled += instance.OnDash;
             @Habilidad.started += instance.OnHabilidad;
             @Habilidad.performed += instance.OnHabilidad;
             @Habilidad.canceled += instance.OnHabilidad;
@@ -399,9 +399,9 @@ public partial class @ControllerPlayer: IInputActionCollection2, IDisposable
             @Atacar.started -= instance.OnAtacar;
             @Atacar.performed -= instance.OnAtacar;
             @Atacar.canceled -= instance.OnAtacar;
-            @Correr.started -= instance.OnCorrer;
-            @Correr.performed -= instance.OnCorrer;
-            @Correr.canceled -= instance.OnCorrer;
+            @Dash.started -= instance.OnDash;
+            @Dash.performed -= instance.OnDash;
+            @Dash.canceled -= instance.OnDash;
             @Habilidad.started -= instance.OnHabilidad;
             @Habilidad.performed -= instance.OnHabilidad;
             @Habilidad.canceled -= instance.OnHabilidad;
@@ -460,12 +460,12 @@ public partial class @ControllerPlayer: IInputActionCollection2, IDisposable
         /// <seealso cref="UnityEngine.InputSystem.InputAction.canceled" />
         void OnAtacar(InputAction.CallbackContext context);
         /// <summary>
-        /// Method invoked when associated input action "Correr" is either <see cref="UnityEngine.InputSystem.InputAction.started" />, <see cref="UnityEngine.InputSystem.InputAction.performed" /> or <see cref="UnityEngine.InputSystem.InputAction.canceled" />.
+        /// Method invoked when associated input action "Dash" is either <see cref="UnityEngine.InputSystem.InputAction.started" />, <see cref="UnityEngine.InputSystem.InputAction.performed" /> or <see cref="UnityEngine.InputSystem.InputAction.canceled" />.
         /// </summary>
         /// <seealso cref="UnityEngine.InputSystem.InputAction.started" />
         /// <seealso cref="UnityEngine.InputSystem.InputAction.performed" />
         /// <seealso cref="UnityEngine.InputSystem.InputAction.canceled" />
-        void OnCorrer(InputAction.CallbackContext context);
+        void OnDash(InputAction.CallbackContext context);
         /// <summary>
         /// Method invoked when associated input action "Habilidad" is either <see cref="UnityEngine.InputSystem.InputAction.started" />, <see cref="UnityEngine.InputSystem.InputAction.performed" /> or <see cref="UnityEngine.InputSystem.InputAction.canceled" />.
         /// </summary>

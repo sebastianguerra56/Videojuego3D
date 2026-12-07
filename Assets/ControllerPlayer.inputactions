@@ -27,7 +27,7 @@
                     "priority": 0
                 },
                 {
-                    "name": "Correr",
+                    "name": "Dash",
                     "type": "Button",
                     "id": "bad6cb1d-2ed0-47e0-b2cd-b5823d62c531",
                     "expectedControlType": "",
@@ -121,7 +121,7 @@
                     "interactions": "",
                     "processors": "",
                     "groups": "",
-                    "action": "Correr",
+                    "action": "Dash",
                     "isComposite": false,
                     "isPartOfComposite": false
                 },

@@ -16,8 +16,8 @@ public class HUDJugador : MonoBehaviour
     [SerializeField] private TMP_Text textoVida;
     [SerializeField] private Slider barraPoder;
     [SerializeField] private TMP_Text textoPoder;
-    [SerializeField] private Slider barraSprint;
-    [SerializeField] private TMP_Text textoSprint;
+    [SerializeField] private Slider barraDash;
+    [SerializeField] private TMP_Text textoDash;
     [SerializeField] private TMP_Text textoLlaves;
 
     [Header("Interfaz: jefe (opcional)")]
@@ -40,7 +40,7 @@ public class HUDJugador : MonoBehaviour
             animacionVida = new BarraVidaAnimada(barraVida);
         }
         if (barraPoder != null) barraPoder.interactable = false;
-        if (barraSprint != null) barraSprint.interactable = false;
+        if (barraDash != null) barraDash.interactable = false;
         if (barraVidaJefe != null)
         {
             barraVidaJefe.interactable = false;
@@ -59,7 +59,7 @@ public class HUDJugador : MonoBehaviour
 
         ActualizarVida();
         ActualizarPoder();
-        ActualizarSprint();
+        ActualizarDash();
         ActualizarLlaves();
         ActualizarJefe();
     }
@@ -125,19 +125,19 @@ public class HUDJugador : MonoBehaviour
                 : $"{restante:0.0} s";
     }
 
-    private void ActualizarSprint()
+    private void ActualizarDash()
     {
         if (jugador == null) return;
 
-        if (barraSprint != null)
-            barraSprint.SetValueWithoutNotify(jugador.ReservaSprint);
+        if (barraDash != null)
+            barraDash.SetValueWithoutNotify(jugador.ProgresoDash);
 
-        if (textoSprint != null)
+        if (textoDash != null)
         {
-            if (jugador.DebeSoltarSprint)
-                textoSprint.SetText("SUELTA\nSHIFT");
+            if (jugador.CargasDash == 0)
+                textoDash.SetText("{0:0.0} s", jugador.TiempoRestanteDash);
             else
-                textoSprint.SetText("{0:0}%", Mathf.FloorToInt(jugador.ReservaSprint * 100f));
+                textoDash.SetText("{0:0}/{1:0}", jugador.CargasDash, Jugador.CargasMaximasDash);
         }
     }
 

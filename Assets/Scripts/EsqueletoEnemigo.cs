@@ -10,7 +10,6 @@ public class EsqueletoEnemigo : MonoBehaviour
     [SerializeField] private HitboxArmaEsqueleto hitboxArma;
 
     [Header("Persecución")]
-    [SerializeField] private float distanciaDeteccion = 15f;
     [SerializeField] private float velocidad = 3f;
     [SerializeField] private float velocidadGiro = 10f;
     [SerializeField] private AudioClip sonidoPaso;
@@ -96,18 +95,22 @@ public class EsqueletoEnemigo : MonoBehaviour
         if (muerto || objetivo == null)
             return;
 
+        if (tiempoEmpujado > 0f)
+        {
+            tiempoEmpujado -= Time.fixedDeltaTime;
+
+            if (animator != null)
+                animator.SetFloat(VelocidadID, 0f);
+
+            return;
+        }
+
         Vector3 haciaObjetivo = objetivo.position - cuerpo.position;
         haciaObjetivo.y = 0f;
 
         float distancia = haciaObjetivo.magnitude;
 
         if (ataqueMago != null && ataqueMago.Preparando)
-        {
-            DetenerMovimiento();
-            return;
-        }
-
-        if (distancia > distanciaDeteccion)
         {
             DetenerMovimiento();
             return;
@@ -127,16 +130,6 @@ public class EsqueletoEnemigo : MonoBehaviour
             else
                 cuerpo.MoveRotation(giro);
         }
-        if (tiempoEmpujado > 0f)
-        {
-            tiempoEmpujado -= Time.fixedDeltaTime;
-
-            if (animator != null)
-                animator.SetFloat(VelocidadID, 0f);
-
-            return;
-        }
-
         if (distancia <= distanciaAtaque && IntentarAtacar(haciaObjetivo))
         {
             DetenerMovimiento();
@@ -278,6 +271,11 @@ public class EsqueletoEnemigo : MonoBehaviour
 
         RecibirDanio(cantidad);
 
+        RecibirEmpuje(centroExplosion, fuerza, duracionEmpuje);
+    }
+
+    public void RecibirEmpuje(Vector3 centroExplosion, float fuerza, float duracionEmpuje)
+    {
         // Si el daño lo derrotó, no empujamos su Rigidbody ya inactivo.
         if (muerto)
             return;
